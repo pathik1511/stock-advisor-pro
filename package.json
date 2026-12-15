@@ -1,0 +1,137 @@
+{
+  "name": "stock-advisor-pro",
+  "version": "1.0.21",
+  "description": "Enterprise-grade US stock investment advisor: live data, Monte Carlo, MPT optimizer, technicals, screener, watchlist, news, alerts, PDF/Excel export.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build": "electron-builder",
+    "build:win": "electron-builder --win --publish never",
+    "build:mac": "electron-builder --mac --publish never",
+    "build:all": "electron-builder --win --mac --publish never",
+    "release:win": "electron-builder --win --publish always",
+    "release:mac": "electron-builder --mac --publish always",
+    "release:all": "electron-builder --win --mac --publish always",
+    "release:notes": "node scripts/release-notes.js",
+    "ship:win": "npm version patch --no-git-tag-version && npm run release:notes && npm run release:win",
+    "ship:win:minor": "npm version minor --no-git-tag-version && npm run release:notes && npm run release:win",
+    "ship:win:major": "npm version major --no-git-tag-version && npm run release:notes && npm run release:win",
+    "ship:mac": "npm version patch --no-git-tag-version && npm run release:notes && npm run release:mac",
+    "ship:all": "npm version patch --no-git-tag-version && npm run release:notes && npm run release:all"
+  },
+  "keywords": [
+    "stocks",
+    "investing",
+    "portfolio",
+    "monte-carlo",
+    "mpt",
+    "alerts",
+    "electron"
+  ],
+  "author": "Stock Advisor Pro",
+  "license": "MIT",
+  "dependencies": {
+    "electron-store": "^8.2.0",
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^41.3.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.stockadvisor.pro",
+    "productName": "Stock Advisor Pro",
+    "copyright": "Copyright (c) 2026 Stock Advisor Pro",
+    "releaseInfo": {
+      "releaseNotesFile": "release-notes.md"
+    },
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "ml/predictions/*.json",
+      "package.json",
+      "!**/__pycache__",
+      "!**/.git",
+      "!ml/checkpoints",
+      "!ml/data",
+      "!ml/runs",
+      "!ml/*.py",
+      "!ml/requirements.txt",
+      "!.vscode",
+      "!.idea",
+      "!**/*.map"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "verifyUpdateCodeSignature": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Stock Advisor Pro",
+      "uninstallDisplayName": "Stock Advisor Pro",
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.finance",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "identity": null
+    },
+    "dmg": {
+      "title": "Stock Advisor Pro ${version}",
+      "icon": "build/icon.png",
+      "iconSize": 96,
+      "contents": [
+        {
+          "x": 130,
+          "y": 220,
+          "type": "file"
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "pathik1511",
+        "repo": "stock-advisor-pro",
+        "private": false,
+        "releaseType": "release"
+      }
+    ]
+  }
+}

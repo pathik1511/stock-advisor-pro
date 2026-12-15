@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <!-- connect-src https: covers Gemini / OpenAI / Anthropic AI calls + all Yahoo / Finnhub / RSS endpoints. The actual fetches happen in the main process via Node's fetch, but keeping the renderer-side CSP permissive for HTTPS makes future direct calls easy. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: https: blob:; connect-src 'self' https:; font-src https://fonts.gstatic.com data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;">
+  <title>Stock Advisor Pro</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <!-- PDF.js for extracting text from broker statement PDFs (Shadow Account).
+       Using v3.11.174 (legacy build has .js not .mjs, works with plain <script src>). -->
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script>
+    if (typeof pdfjsLib !== 'undefined') {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    }
+  </script>
+</head>
+<body>
+  <div class="app">
+    <!-- Top bar: brand + horizontal nav + search + actions -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-logo">SA</div>
+          <div class="brand-text">
+            <div class="brand-name">Stock Advisor</div>
+            <div class="brand-tag">Pro</div>
+          </div>
+        </div>
+
+        <nav class="topnav">
+          <a class="nav-item active" data-view="dashboard">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/></svg>
+            Home
+          </a>
+          <a class="nav-item" data-view="recommendations">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 6.9H22l-6 4.4 2.3 6.9L12 16l-6.3 4.2L8 13.3 2 8.9h7.6z"/></svg>
+            Recommendations
+          </a>
+          <a class="nav-item" data-view="watchlist">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4.5L18 22l-6-4-6 4 1.5-8.5L2 9h7z"/></svg>
+            Watchlist
+          </a>
+          <a class="nav-item" data-view="portfolio">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M8 6V4h8v2"/></svg>
+            Portfolio
+          </a>
+          <a class="nav-item" data-view="optionsSim">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+            Options
+          </a>
+          <a class="nav-item" data-view="alerts">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+            Alerts
+          </a>
+          <a class="nav-item" data-view="news">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/></svg>
+            News
+          </a>
+          <div class="nav-more-wrap">
+            <button class="nav-item nav-more-toggle" id="nav-more-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+              More
+            </button>
+            <div class="nav-more-menu" id="nav-more-menu">
+              <a class="nav-more-item" data-view="screener">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+                Screener
+              </a>
+              <a class="nav-more-item" data-view="technicals">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+                Charts
+              </a>
+              <a class="nav-more-item" data-view="optimizer">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 4"/></svg>
+                Optimizer
+              </a>
+              <a class="nav-more-item" data-view="reports">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>
+                Reports
+              </a>
+              <a class="nav-more-item" data-view="agent">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                Research Agent
+              </a>
+              <a class="nav-more-item" data-view="shadow">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h20"/><circle cx="12" cy="12" r="10"/></svg>
+                Shadow Account
+              </a>
+              <a class="nav-more-item" data-view="desk">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v4H3z"/><path d="M6 7v14"/><path d="M18 7v14"/><path d="M3 21h18"/><path d="M10 13h4"/></svg>
+                Intelligence Desk
+              </a>
+              <a class="nav-more-item" data-view="learn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4H12v16H4.5A2.5 2.5 0 0 1 2 17.5z"/><path d="M22 6.5A2.5 2.5 0 0 0 19.5 4H12v16h7.5a2.5 2.5 0 0 0 2.5-2.5z"/></svg>
+                Learn
+              </a>
+              <a class="nav-more-item" data-view="settings">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 0 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 0 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 0 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+                Settings
+              </a>
+            </div>
+          </div>
+        </nav>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="region-pill" class="market-pill region-pill" title="Switch market region in Settings" type="button">
+          <span id="region-flag">🇺🇸</span><span id="region-label">US</span>
+        </button>
+        <div id="market-status" class="market-pill">
+          <span class="dot"></span><span id="market-label">Market…</span>
+        </div>
+        <div id="live-badge" class="live-badge delayed" title="Real-time stream status">
+          <span class="live-dot"></span><span id="live-label">DELAYED</span>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          <input id="global-search" type="text" placeholder="Search ticker…" />
+          <div id="search-results" class="search-results"></div>
+        </div>
+        <button class="btn ghost" id="refresh-btn" title="Refresh data">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 1 3 6.7"/><path d="M3 21v-6h6"/></svg>
+        </button>
+        <!-- User menu — avatar pill with sign-out, account, etc. Hidden until
+             cloud auth completes successfully. -->
+        <div class="user-menu-wrap" id="user-menu-wrap" style="display:none">
+          <button class="user-avatar" id="user-avatar-btn" type="button" title="Account">
+            <span id="user-avatar-initial">?</span>
+          </button>
+          <div class="user-menu" id="user-menu">
+            <div class="user-menu-head">
+              <div class="user-menu-avatar"><span id="user-menu-initial">?</span></div>
+              <div class="user-menu-meta">
+                <div class="user-menu-name" id="user-menu-name">Account</div>
+                <div class="user-menu-email" id="user-menu-email"></div>
+                <div class="user-menu-secure" title="Your local data is encrypted using your device's OS keychain. Another user on this computer cannot read it.">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  Encrypted on this device
+                </div>
+              </div>
+            </div>
+            <button class="user-menu-item" data-act="settings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 0 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 0 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 0 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+              Settings
+            </button>
+            <button class="user-menu-item" data-act="sync">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>
+              <span style="flex:1">Sync now</span>
+              <span class="user-menu-syncstatus" id="user-menu-syncstatus"></span>
+            </button>
+            <div class="user-menu-divider"></div>
+            <button class="user-menu-item danger" data-act="signout">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main content -->
+    <main class="main">
+      <div class="view-title-row">
+        <div>
+          <h1 id="view-title">Dashboard</h1>
+          <div id="view-sub" class="sub">Live market snapshot and recommended portfolios</div>
+        </div>
+      </div>
+      <section id="view-root" class="view-root"></section>
+    </main>
+  </div>
+
+  <!-- Toast container -->
+  <div id="toast"></div>
+
+  <!-- App scripts -->
+  <script src="config.js"></script>
+  <script src="analytics.js"></script>
+  <script src="charting.js"></script>
+  <script src="fintech-ui.js"></script>
+  <script src="cloud.js"></script>
+  <script src="drip.js"></script>
+  <script src="options.js"></script>
+  <script src="paper-account.js"></script>
+  <script src="shadow-account.js"></script>
+  <script src="agent.js"></script>
+  <script src="glossary.js"></script>
+  <script src="views/dashboard.js"></script>
+  <script src="views/recommendations.js"></script>
+  <script src="views/screener.js"></script>
+  <script src="views/technicals.js"></script>
+  <script src="views/optimizer.js"></script>
+  <script src="views/portfolio.js"></script>
+  <script src="views/options-sim.js"></script>
+  <script src="views/watchlist.js"></script>
+  <script src="views/alerts.js"></script>
+  <script src="views/news.js"></script>
+  <script src="views/reports.js"></script>
+  <script src="views/learn.js"></script>
+  <script src="views/settings.js"></script>
+  <script src="views/shadow.js"></script>
+  <script src="views/agent.js"></script>
+  <script src="views/desk.js"></script>
+  <script src="realtime.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

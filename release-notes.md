@@ -1,0 +1,8 @@
+- Added Amazon Bedrock and xAI Grok as AI providers (now 5 to choose from)
+- New Intelligence Desk — 5 specialist analysts brief a CMIO for a single action plan per ticker
+- You can now record stock sales with a new Realized P&L panel, including partial sales, CSV export and undo
+- News alerts are now opt-in — they were firing without being armed
+- Fixed AI replies getting cut off mid-sentence
+- Updated the default Gemini model after Google retired gemini-2.0-flash
+- Refreshed the top bar and navigation, and fixed the search icon overlapping the placeholder
+- Sign-in now waits out a cloud server that is still waking up instead of failing

@@ -1,0 +1,24 @@
+# Core deep-learning stack
+# torch is installed separately with the CUDA-specific wheel — see README.md
+numpy>=1.26
+pandas>=2.2
+scikit-learn>=1.4
+
+# Parquet engine — pandas.to_parquet/read_parquet has no built-in backend,
+# so we ship pyarrow explicitly. Without it data.fetch crashes on every ticker.
+pyarrow>=15.0
+
+# Yahoo data — same endpoints the Electron app uses, wrapped in a friendly API
+yfinance>=0.2.40
+
+# Training utilities
+einops>=0.7.0
+tqdm>=4.66
+tensorboard>=2.15
+
+# ONNX export + validation
+onnx>=1.16
+onnxruntime>=1.17
+
+# Plotting (optional, for sanity checks)
+matplotlib>=3.8

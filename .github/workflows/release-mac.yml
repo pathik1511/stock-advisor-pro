@@ -1,0 +1,94 @@
+# Build + publish Stock Advisor Pro for macOS.
+#
+# Trigger options:
+#   1. **Manual** — GitHub → Actions tab → "Build Mac" → Run workflow.
+#      Use this after you've already shipped a Windows release locally
+#      (via `npm run ship:win`) and want the matching .dmg uploaded to
+#      the same GitHub Release.
+#
+#   2. **Auto on push** — any push to main that touches package.json
+#      (i.e. a version bump) triggers a Mac build. So if your local
+#      ship:win flow ends with a `git push`, the Mac .dmg builds
+#      automatically and lands on the same release.
+#
+# What it does:
+#   - Spins up a macos-latest runner (free for public repos).
+#   - Installs Node 20 + project deps.
+#   - Runs `electron-builder --mac --publish always` which:
+#       a) Builds a universal .dmg (x64 + arm64).
+#       b) Finds the GitHub Release whose tag matches package.json's
+#          version (e.g. v1.0.8) — that release was created when you
+#          ran ship:win. The .dmg is uploaded to that same release.
+#   - Uses the auto-provided GITHUB_TOKEN; no manual PAT setup needed.
+#
+# Code signing note:
+#   This workflow builds an UNSIGNED .dmg (no Apple Developer cert).
+#   On first launch the user has to right-click the app → Open and
+#   confirm the security warning. This is the same workaround we use
+#   on Windows (`verifyUpdateCodeSignature: false`). Proper signing
+#   requires an Apple Developer Program subscription ($99/yr) plus
+#   notarization — leave that for v2.
+
+name: Build Mac
+
+on:
+  # Manual trigger — click "Run workflow" on the Actions tab
+  workflow_dispatch:
+
+  # Auto trigger when a release commit lands on main
+  push:
+    branches:
+      - main
+    paths:
+      - "package.json"
+      - "release-notes.md"
+      - "src/**"
+      - "main.js"
+      - "preload.js"
+      - ".github/workflows/release-mac.yml"
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: write  # Required so electron-builder can attach the .dmg
+                       # to the GitHub Release.
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Read current version
+        id: version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "current=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building Mac .dmg for v$VERSION"
+
+      - name: Build + publish .dmg
+        # electron-builder reads `build.publish` from package.json and
+        # uploads to GitHub Releases. `--publish always` means: regardless
+        # of whether the current ref is a tag, attempt to publish. Combined
+        # with `releaseType: 'release'` in package.json, this attaches the
+        # .dmg to the existing release v$VERSION (created by ship:win).
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Skip code-signing & notarization (unsigned build — user does
+          # right-click → Open on first launch).
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run release:mac
+
+      - name: Summary
+        run: |
+          echo "::notice::Built Mac .dmg for v${{ steps.version.outputs.current }} and uploaded to GitHub Releases."

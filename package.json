@@ -1,6 +1,6 @@
 {
   "name": "stock-advisor-pro",
-  "version": "1.0.21",
+  "version": "1.0.22",
   "description": "Enterprise-grade US stock investment advisor: live data, Monte Carlo, MPT optimizer, technicals, screener, watchlist, news, alerts, PDF/Excel export.",
   "main": "main.js",
   "scripts": {

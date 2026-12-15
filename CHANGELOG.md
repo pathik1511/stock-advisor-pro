@@ -2,6 +2,11 @@
 
 All notable changes to Stock Advisor Pro.
 
+## [1.0.22] - 2026-12-15
+
+- macOS version now available — download the .dmg for Intel or Apple Silicon
+- No changes to app features in this release
+
 ## [1.0.21] - 2026-09-24
 
 - Added Amazon Bedrock and xAI Grok as AI providers (now 5 to choose from)

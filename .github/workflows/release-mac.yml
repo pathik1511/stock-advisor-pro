@@ -89,6 +89,25 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm run release:mac
 
+      - name: Upload .dmg as a workflow artifact
+        # Safety net. electron-builder refuses to attach assets to a GitHub
+        # Release that was published more than 2 hours ago (it won't silently
+        # mutate an old release). When that guard trips, the .dmg files are
+        # built fine but never leave the runner. Publishing them as a workflow
+        # artifact means they're always downloadable from the Actions run page,
+        # whether or not the release upload went through.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-dmg-v${{ steps.version.outputs.current }}
+          path: |
+            dist/*.dmg
+            dist/*.blockmap
+            dist/latest-mac.yml
+          retention-days: 30
+          if-no-files-found: warn
+
       - name: Summary
         run: |
-          echo "::notice::Built Mac .dmg for v${{ steps.version.outputs.current }} and uploaded to GitHub Releases."
+          echo "::notice::Built Mac .dmg for v${{ steps.version.outputs.current }}."
+          echo "::notice::If release upload was skipped (release older than 2h), download the .dmg from this run's Artifacts section."

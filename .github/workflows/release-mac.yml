@@ -49,20 +49,28 @@ on:
 
 jobs:
   build-mac:
-    # Use macos-latest.
+    # Target the x64 (Intel) pool explicitly.
     #
-    # History on this repo: run #1 on macos-latest completed in 1m 38s. It was
-    # then pinned to macos-13 on the theory that the arm64 pool was congested
-    # — that was wrong. Every macos-13 run since has queued indefinitely and
-    # never acquired a runner (#4 sat 3h 8m). macos-13 is Ventura, which
-    # GitHub has been retiring; a label with no runners behind it queues
-    # forever rather than failing fast. macos-latest at least demonstrably
-    # works here, even if capacity is sometimes tight.
+    # Runner-label history on this repo, so nobody repeats it:
+    #   macos-latest  run #1 OK (1m 38s), #3 and #7 both failed at exactly
+    #                 15m 03s with "job was not acquired by Runner of type
+    #                 hosted". `macos-latest` maps to macOS 26 *arm64*, and
+    #                 GitHub's own run annotation says that arm64 pool is
+    #                 capacity constrained.
+    #   macos-13      never acquired a runner at all (#4 queued 3h 8m).
+    #                 macos-13 has been retired and no longer appears in
+    #                 actions/runner-images — an unknown label queues forever
+    #                 instead of failing, which is why it looked like a
+    #                 capacity problem rather than a dead label.
     #
-    # Either way electron-builder downloads prebuilt Electron binaries per
-    # target arch, so the runner's own architecture doesn't limit what ships:
-    # both the x64 and arm64 .dmg are produced regardless.
-    runs-on: macos-latest
+    # macos-15-intel is a current, GA, standard-tier x64 label (the paid
+    # larger runners are the -large / -xlarge suffixes, not -intel), so it
+    # draws from a different pool than the contended arm64 one.
+    #
+    # Architecture of the runner does not limit what we ship: electron-builder
+    # downloads prebuilt Electron binaries per target arch, so an Intel runner
+    # still produces BOTH the x64 and arm64 .dmg.
+    runs-on: macos-15-intel
     timeout-minutes: 30
 
     permissions:

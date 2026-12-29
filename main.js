@@ -2948,6 +2948,86 @@ ipcMain.handle('file:save', async (_e, payload) => {
   }
 });
 
-ipcMain.handle('ml:status', () => ({ available: false }));
-ipcMain.handle('ml:loadPredictions', () => ({ predictions: [] }));
-ipcMain.handle('ml:listRuns', () => ({ runs: [] }));
+/* ============================================================
+   IPC: Neural predictions (ml/ pipeline)
+   ----------------------------------------------------------------
+   The Python pipeline in ml/ writes JSON to ml/predictions/:
+     ml/predictions/latest.json      — most recent run
+     ml/predictions/<YYYY-MM-DD>.json — dated snapshots
+   See ml/README.md. These handlers just read that directory; all
+   training and scoring happens offline.
+
+   Field names matter: the Recommendations view reads `ready`,
+   `nScored`, `asOf` and `horizon` off ml:status, while the JSON on
+   disk uses snake_case (`n_scored`, `as_of`). The mapping is done
+   here so the renderer sees one consistent shape.
+   ============================================================ */
+function _mlPredictionsDir() {
+  // Packaged builds get ml/ via extraResources; dev runs from the repo.
+  const candidates = [
+    path.join(__dirname, 'ml', 'predictions'),
+    path.join(process.resourcesPath || '', 'ml', 'predictions'),
+  ];
+  for (const dir of candidates) {
+    try { if (dir && require('fs').existsSync(dir)) return dir; } catch {}
+  }
+  return null;
+}
+
+function _mlReadLatest() {
+  const dir = _mlPredictionsDir();
+  if (!dir) return null;
+  const fs = require('fs');
+  let file = path.join(dir, 'latest.json');
+  if (!fs.existsSync(file)) {
+    // No latest.json — fall back to the newest dated snapshot.
+    const dated = fs.readdirSync(dir)
+      .filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+      .sort()
+      .reverse();
+    if (!dated.length) return null;
+    file = path.join(dir, dated[0]);
+  }
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    console.warn('[ml] could not parse', file, e.message);
+    return null;
+  }
+}
+
+ipcMain.handle('ml:status', () => {
+  const p = _mlReadLatest();
+  if (!p || !p.predictions) return { ready: false, available: false };
+  return {
+    ready: true,
+    available: true,
+    nScored: p.n_scored ?? Object.keys(p.predictions).length,
+    asOf: p.as_of || '',
+    horizon: p.horizon || '',
+    generatedAt: p.generated_at || '',
+    checkpoint: p.model_checkpoint || '',
+  };
+});
+
+ipcMain.handle('ml:loadPredictions', () => {
+  const p = _mlReadLatest();
+  // Return the payload as-is — the renderer reads as_of / n_scored /
+  // horizon / model_checkpoint / predictions straight off it.
+  return p || { predictions: null };
+});
+
+ipcMain.handle('ml:listRuns', () => {
+  const dir = _mlPredictionsDir();
+  if (!dir) return { runs: [] };
+  try {
+    const runs = require('fs').readdirSync(dir)
+      .filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+      .map((f) => f.replace(/\.json$/, ''))
+      .sort()
+      .reverse();
+    return { runs };
+  } catch {
+    return { runs: [] };
+  }
+});

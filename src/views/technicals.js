@@ -636,7 +636,14 @@
           await window.OPTIONS.add(region, {
             ticker: symbol, type, side: 'long', strike, expiry: expiryStr, contracts: 1, premium, notes: 'From chain'
           });
-          toast(`Added 1 ${type.toUpperCase()} ${symbol} @ ${curSym}${strike} exp ${expiryStr}`, 'success');
+          // Name the destination explicitly. "+" writes to the real options
+          // book and 💵 writes to the paper account; a toast that just says
+          // "Added" leaves people hunting for the position in the wrong tab.
+          toast(
+            `Added 1 ${type.toUpperCase()} ${symbol} @ ${curSym}${strike} to Portfolio → Options (real holdings). ` +
+            `Use 💵 to paper trade instead.`,
+            'success',
+          );
         } catch (err) {
           toast('Add failed: ' + (err?.message || err), 'error');
         }
@@ -1090,7 +1097,7 @@
         strike: opts.strike, expiry: expiryStr, contracts: n, fillPrice: price,
       });
       if (res.ok) {
-        toast((side === 'long' ? 'Bought ' : 'Sold ') + n + 'x ' + opts.symbol + ' ' + opts.type.toUpperCase() + ' ' + sym + opts.strike + ' @ ' + sym + price.toFixed(2) + ' (paper)', 'success');
+        toast((side === 'long' ? 'Bought ' : 'Sold ') + n + 'x ' + opts.symbol + ' ' + opts.type.toUpperCase() + ' ' + sym + opts.strike + ' @ ' + sym + price.toFixed(2) + ' — virtual money, see Options → Paper Account', 'success');
         close();
         if (typeof window.refreshPaperAccount === 'function') { try { await window.refreshPaperAccount(); } catch {} }
       } else toast('Trade failed: ' + res.error, 'error');

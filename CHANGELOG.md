@@ -2,6 +2,16 @@
 
 All notable changes to Stock Advisor Pro.
 
+## [1.0.23] - 2026-12-29
+
+- Options Simulator can now execute a strategy — one click opens every leg in your paper account
+- Added an expiry picker to the strategy builder
+- Fixed paper positions showing a false 100% loss — marks now use live bid/ask from the option chain
+- Restored the neural predictions overlay on Recommendations
+- Fixed "Forgot password?" on the sign-in screen, which previously did nothing
+- The + button on the options chain now says it adds to your real portfolio, not paper
+- Fixed the date picker rendering as a white box in dark mode
+
 ## [1.0.22] - 2026-12-15
 
 - macOS version now available — download the .dmg for Intel or Apple Silicon

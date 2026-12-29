@@ -836,10 +836,31 @@
 
     overlay.querySelector('#auth-forgot').addEventListener('click', async (e) => {
       e.preventDefault();
-      const cfg = window.APP_CONFIG || {};
-      const url = cfg.SUPABASE_URL || '';
-      if (url) window.api.openExternal(`${url.replace(/\/$/, '')}/auth/v1/recover`);
-      else window.api.openExternal('https://supabase.com/dashboard');
+      const link = overlay.querySelector('#auth-forgot');
+      const email = (overlay.querySelector('#auth-email').value || '').trim();
+
+      if (!email || !email.includes('@')) {
+        setHint('Type your email address above first, then click "Forgot password?".', 'amber');
+        overlay.querySelector('#auth-email').focus();
+        return;
+      }
+
+      const original = link.textContent;
+      link.textContent = 'Sending…';
+      link.style.pointerEvents = 'none';
+      try {
+        await window.Cloud.resetPassword(email, (n, total, waitMs) => {
+          setHint(`Cloud server is waking up — retrying in ${Math.round(waitMs / 1000)}s (attempt ${n} of ${total}).`, 'amber');
+        });
+        // Supabase returns 200 whether or not the account exists, so the
+        // wording must not reveal which.
+        setHint(`If an account exists for ${email}, a reset link is on its way. Check your inbox and spam folder.`, 'green');
+      } catch (err) {
+        setHint('Could not send the reset email: ' + (err?.message || err), 'red');
+      } finally {
+        link.textContent = original;
+        link.style.pointerEvents = '';
+      }
     });
 
     setTimeout(() => overlay.querySelector('#auth-email').focus(), 60);

@@ -132,10 +132,112 @@
       openPrice: fillPrice,
       currentMark: fillPrice,  // initial mark = fill (will be updated)
       lastMarkAt: Date.now(),
+      // Optional grouping — set when the leg was opened as part of a
+      // multi-leg strategy from the Options Simulator, so the UI can show
+      // "Iron Condor" rather than four unrelated positions.
+      ...(input.strategyId
+        ? { strategyId: input.strategyId, strategyName: input.strategyName || '' }
+        : {}),
     };
     acc.positions.push(position);
     await saveAccount(region, acc);
     return { ok: true, position, account: acc };
+  }
+
+  /**
+   * Open every leg of a multi-leg strategy as one unit.
+   *
+   * placeTrade() saves the account on each call, so calling it in a loop can
+   * leave you holding half an iron condor if leg 3 fails the cash check. This
+   * wrapper avoids that:
+   *
+   *   1. Rejects the whole thing up front if any leg is malformed, or if any
+   *      leg is a stock leg (the paper account only models options — a
+   *      covered call's share position has nowhere to live).
+   *   2. Snapshots the account, then restores it if any leg fails, so a
+   *      partial fill is never persisted.
+   *   3. Opens short legs first. Shorts collect premium, so doing them first
+   *      means a net-credit or low-net-debit spread doesn't fail a cash check
+   *      it would otherwise pass.
+   *
+   * `legs` use the Options Simulator's shape:
+   *   { kind:'option', type:'call'|'put', side:'long'|'short',
+   *     strike, expiry, contracts, premium }
+   *
+   * Returns { ok:true, positions, account, netCash } or { ok:false, error }.
+   */
+  async function placeStrategy(region, legs, meta = {}) {
+    const list = Array.isArray(legs) ? legs : [];
+    if (!list.length) return { ok: false, error: 'No legs to open.' };
+
+    const ticker = (meta.ticker || '').toUpperCase().trim();
+    if (!ticker) return { ok: false, error: 'Ticker required.' };
+
+    const stockLegs = list.filter((l) => l.kind === 'stock');
+    if (stockLegs.length) {
+      return {
+        ok: false,
+        error: 'This strategy includes a stock leg, and the paper account only tracks options. '
+             + 'Open the option legs individually, or pick a strategy without shares.',
+      };
+    }
+
+    // Validate every leg before touching the account.
+    for (const [i, leg] of list.entries()) {
+      const strike = Number(leg.strike);
+      const prem   = Number(leg.premium);
+      const n      = Math.floor(Number(leg.contracts) || 0);
+      if (!Number.isFinite(strike) || strike <= 0) return { ok: false, error: `Leg ${i + 1}: invalid strike.` };
+      if (!Number.isFinite(prem) || prem < 0)      return { ok: false, error: `Leg ${i + 1}: invalid premium.` };
+      if (n < 1)                                   return { ok: false, error: `Leg ${i + 1}: contracts must be at least 1.` };
+      if (!_normalizeExpiry(leg.expiry))           return { ok: false, error: `Leg ${i + 1}: invalid or missing expiry.` };
+      if (leg.type !== 'call' && leg.type !== 'put') return { ok: false, error: `Leg ${i + 1}: type must be call or put.` };
+    }
+
+    // Net cash: longs pay out, shorts take in.
+    const netCash = list.reduce((sum, leg) => {
+      const dollars = Number(leg.premium) * Math.floor(Number(leg.contracts) || 1) * SHARES_PER_CONTRACT;
+      return sum + (leg.side === 'short' ? dollars : -dollars);
+    }, 0);
+
+    const before = await getAccount(region);
+    if (netCash < 0 && before.cash < Math.abs(netCash)) {
+      return {
+        ok: false,
+        error: `Not enough virtual cash. This strategy costs $${Math.abs(netCash).toFixed(2)} `
+             + `and you have $${before.cash.toFixed(2)}. Reset the paper account or reduce contracts.`,
+      };
+    }
+
+    // Deep snapshot for rollback.
+    const snapshot = JSON.parse(JSON.stringify(before));
+    const strategyId = 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    const strategyName = meta.strategyName || 'Strategy';
+
+    const ordered = [...list].sort((a, b) => (a.side === 'short' ? -1 : 1) - (b.side === 'short' ? -1 : 1));
+    const opened = [];
+
+    for (const leg of ordered) {
+      const res = await placeTrade(region, {
+        ticker,
+        type: leg.type,
+        side: leg.side,
+        strike: leg.strike,
+        expiry: leg.expiry,
+        contracts: leg.contracts,
+        fillPrice: leg.premium,
+        strategyId,
+        strategyName,
+      });
+      if (!res.ok) {
+        await saveAccount(region, snapshot);   // roll back — no partial fills
+        return { ok: false, error: `Could not open all legs (${res.error}). Nothing was placed.` };
+      }
+      opened.push(res.position);
+    }
+
+    const account = await getAccount(region);
+    return { ok: true, positions: opened, account, netCash, strategyId, strategyName };
   }
 
   /**
@@ -293,7 +395,7 @@
 
   window.PaperAccount = {
     getAccount, saveAccount, resetAccount,
-    placeTrade, closePosition,
+    placeTrade, placeStrategy, closePosition,
     markToMarket, settleExpirations,
     unrealizedPnL, performance,
     SHARES_PER_CONTRACT, DEFAULT_STARTING_CASH,

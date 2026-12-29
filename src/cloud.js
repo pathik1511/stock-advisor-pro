@@ -182,6 +182,26 @@
     return sess;
   }
 
+  /**
+   * Ask Supabase to email a password-reset link.
+   *
+   * POSTs to /auth/v1/recover — note this is an API endpoint, not a page, so
+   * it can't be opened in a browser (the old "Forgot password?" link tried
+   * exactly that and showed a method-not-allowed error).
+   *
+   * Supabase deliberately returns 200 whether or not an account exists for
+   * the address, so that the response can't be used to discover who has an
+   * account. Phrase the confirmation to the user neutrally.
+   */
+  async function resetPassword(email, onRetry) {
+    const addr = String(email || '').trim();
+    if (!addr || !addr.includes('@')) {
+      throw new Error('Enter the email address you signed up with.');
+    }
+    await _authPost('recover', { email: addr }, onRetry);
+    return { ok: true };
+  }
+
   async function refreshSession(refresh_token) {
     if (!refresh_token) throw new Error('no refresh_token');
     const j = await _authPost('token?grant_type=refresh_token', { refresh_token });
@@ -456,7 +476,7 @@
   // ---------- Public surface ----------
   window.Cloud = {
     getCredentials, setCredentials, isConfigured,
-    signUp, signIn, signOut, getSession, getUserEmail,
+    signUp, signIn, signOut, getSession, getUserEmail, resetPassword,
     pull, push, syncNow, autoSyncOnLogin,
     startAutoSync, schedulePush, installStoreSetHook,
     SYNCED_KEYS,

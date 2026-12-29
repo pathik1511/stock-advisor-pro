@@ -221,6 +221,34 @@
   let _spot = null;
   let _strategyKey = 'long_call';
 
+  /**
+   * Expiry for the whole strategy.
+   *
+   * The built-in templates build legs with strike/premium/contracts but no
+   * expiry — the payoff chart doesn't need one, since it plots value AT
+   * expiry whenever that is. Executing does need one, so the builder carries
+   * a single expiry that every leg inherits. A leg that already has its own
+   * expiry (the AI path sets one per leg) keeps it.
+   *
+   * Defaults to the third Friday of next month — the standard monthly expiry,
+   * and a sane default for a strategy you're modelling rather than scalping.
+   */
+  let _expiry = defaultExpiry();
+
+  function defaultExpiry() {
+    const now = new Date();
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    // Walk to the first Friday, then add two weeks for the third Friday.
+    while (d.getUTCDay() !== 5) d.setUTCDate(d.getUTCDate() + 1);
+    d.setUTCDate(d.getUTCDate() + 14);
+    return d.toISOString().slice(0, 10);
+  }
+
+  /** The expiry a given leg should use. */
+  function legExpiry(leg) {
+    return leg.expiry || _expiry;
+  }
+
   // ---------- Render ----------
   async function render(root) {
     root.innerHTML = `
@@ -262,20 +290,140 @@
      PAPER ACCOUNT — virtual money options paper trading.
      Tab contents are rendered lazily on first switch.
      ============================================================ */
+  /**
+   * Look up a live mark for each open position from its option chain.
+   *
+   * Yahoo's chain endpoint returns one expiry at a time, so positions are
+   * grouped by (ticker, expiry) and each group costs one request. Chains are
+   * only fetched once per group even if several legs of a spread share them.
+   *
+   * Returns { [positionId]: markPerShare }. Positions whose contract can't be
+   * found are simply omitted, which leaves markToMarket to fall back to
+   * intrinsic value for those.
+   */
+  async function fetchChainMarks(positions) {
+    const marks = {};
+    if (!Array.isArray(positions) || !positions.length) return marks;
+    if (typeof window.api?.options !== 'function') return marks;
+
+    // Calendar day (UTC) for a ms timestamp — the only reliable way to line
+    // our stored expiry up with Yahoo's.
+    //
+    // Positions store expiry at NOON UTC (paper-account's _normalizeExpiry
+    // uses Date.UTC(y, m-1, d, 12, 0, 0)), while Yahoo's expirationDates are
+    // at MIDNIGHT UTC. Passing our raw timestamp therefore matches nothing,
+    // and Yahoo quietly returns its default nearest expiry instead of the one
+    // asked for — which is why every lookup missed and marks fell back to
+    // intrinsic value. Compare by calendar day and use Yahoo's own timestamp.
+    const dayOf = (ms) => {
+      const d = new Date(ms);
+      return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : null;
+    };
+
+    const byTicker = new Map();
+    for (const p of positions) {
+      const ms = typeof p.expiry === 'number' ? p.expiry : Date.parse(p.expiry);
+      const day = dayOf(ms);
+      if (!day) continue;
+      if (!byTicker.has(p.ticker)) byTicker.set(p.ticker, []);
+      byTicker.get(p.ticker).push({ pos: p, day });
+    }
+
+    const readChain = (chain) => ({
+      calls: chain?.calls || chain?.options?.[0]?.calls || [],
+      puts:  chain?.puts  || chain?.options?.[0]?.puts  || [],
+    });
+
+    const markFrom = (contract) => {
+      const bid = Number(contract.bid);
+      const ask = Number(contract.ask);
+      if (Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask > 0) {
+        return (bid + ask) / 2;                    // mid-quote: best estimate
+      }
+      if (Number.isFinite(contract.lastPrice) && contract.lastPrice > 0) {
+        return Number(contract.lastPrice);         // stale, but better than zero
+      }
+      return null;
+    };
+
+    const applyLegs = (legs, chain) => {
+      const { calls, puts } = readChain(chain);
+      for (const { pos } of legs) {
+        const side = pos.type === 'put' ? puts : calls;
+        // Tolerance on the strike — these arrive as floats and 290 can come
+        // back as 289.99999999.
+        const c = side.find((x) => Math.abs(Number(x.strike) - Number(pos.strike)) < 0.01);
+        if (!c) continue;
+        const mark = markFrom(c);
+        if (mark != null) marks[pos.id] = mark;
+      }
+    };
+
+    await Promise.all([...byTicker.entries()].map(async ([ticker, legs]) => {
+      // One unscoped call gets both the default chain and the list of real
+      // expiration timestamps.
+      let base;
+      try {
+        base = await window.api.options(ticker);
+      } catch {
+        return;   // leave these legs to the intrinsic fallback
+      }
+      if (!base) return;
+
+      const expiries = Array.isArray(base.expirationDates) ? base.expirationDates : [];
+      const dayToUnix = new Map();
+      for (const unix of expiries) {
+        const day = dayOf(Number(unix) * 1000);
+        if (day && !dayToUnix.has(day)) dayToUnix.set(day, Number(unix));
+      }
+
+      const baseDay = dayOf((base.options?.[0]?.expirationDate || 0) * 1000);
+
+      // Group this ticker's legs by the expiry day they need.
+      const needed = new Map();
+      for (const leg of legs) {
+        if (!needed.has(leg.day)) needed.set(leg.day, []);
+        needed.get(leg.day).push(leg);
+      }
+
+      await Promise.all([...needed.entries()].map(async ([day, dayLegs]) => {
+        if (day === baseDay) { applyLegs(dayLegs, base); return; }  // already have it
+        const unix = dayToUnix.get(day);
+        if (!unix) return;      // this expiry isn't listed — intrinsic fallback
+        try {
+          const chain = await window.api.options(ticker, unix);
+          if (chain) applyLegs(dayLegs, chain);
+        } catch { /* intrinsic fallback */ }
+      }));
+    }));
+
+    return marks;
+  }
+
   async function renderPaperAccount() {
     const root = document.getElementById('opt-tab-paper');
     if (!root) return;
     const region = window.UI?.getRegion?.() || { key: 'US', currencySymbol: '$', label: 'US' };
     const account = await window.PaperAccount.getAccount(region.key);
 
-    // Live mark-to-market: fetch live underlying for every unique ticker
+    // Live mark-to-market.
+    //
+    // Underlying price alone only gives intrinsic value, which marks every
+    // out-of-the-money option to zero — a position with real time value left
+    // shows as a 100% loss. So pull the actual option chain and use the
+    // bid/ask midpoint as the mark, falling back to last traded price, and
+    // only falling back to intrinsic when the chain can't be fetched.
     const tickers = [...new Set(account.positions.map((p) => p.ticker))];
     let priceByT = {};
     if (tickers.length) {
       try {
         const quotes = await window.dataLayer.getQuotes(tickers);
         priceByT = Object.fromEntries(quotes.map((q) => [q.symbol, q.regularMarketPrice]));
-        await window.PaperAccount.markToMarket(region.key, priceByT);
+      } catch {}
+
+      const explicitMarks = await fetchChainMarks(account.positions);
+      try {
+        await window.PaperAccount.markToMarket(region.key, priceByT, explicitMarks);
       } catch {}
     }
     const fresh = await window.PaperAccount.getAccount(region.key);
@@ -324,7 +472,7 @@
         <div class="section-head">
           <div>
             <h2>Open positions</h2>
-            <div class="sub">Mark-to-market uses intrinsic value at the latest underlying price. For accurate mid-quote marks, open the chain on the Technicals view.</div>
+            <div class="sub">Marks come from the live option chain — the bid/ask midpoint, or last traded price if there's no two-sided quote. If the chain can't be reached, it falls back to intrinsic value at the current underlying price.</div>
           </div>
           <button class="btn ghost" id="pa-refresh">Refresh marks</button>
         </div>
@@ -618,6 +766,8 @@
             <input id="os-ticker" type="text" placeholder="AAPL" style="width:140px;padding:8px 10px" />
             <button class="btn ghost" id="os-load">Load spot price</button>
             <span class="sub" id="os-spot-display">Spot: —</span>
+            <label class="sub" style="font-size:11px;margin-left:10px">Expiry</label>
+            <input id="os-expiry" type="date" style="width:170px;padding:8px 10px" />
           </div>
         </div>
         <div id="os-legs-wrap" style="overflow-x:auto">
@@ -654,6 +804,21 @@
             For real-world use, add commissions/fees (typically $0.65/contract on US brokers).
           </div>
         </div>
+      </section>
+
+      <!-- 4. EXECUTE — turn the modelled legs into real paper positions -->
+      <section class="card" style="margin-bottom:16px">
+        <div class="section-head">
+          <div>
+            <h2>4. Execute</h2>
+            <div class="sub">
+              Open every leg above in your paper account in one go, using virtual money.
+              Nothing here touches a real broker or your real holdings.
+            </div>
+          </div>
+          <button class="btn" id="os-execute" disabled>Execute in paper account</button>
+        </div>
+        <div class="sub" id="os-execute-msg" style="font-size:12.5px;min-height:18px"></div>
       </section>
     `;
   }
@@ -829,6 +994,149 @@
       renderLegsTable();
       renderPayoff();
     });
+
+    document.getElementById('os-execute')?.addEventListener('click', openExecuteConfirm);
+
+    const expEl = document.getElementById('os-expiry');
+    if (expEl) {
+      expEl.value = _expiry;
+      expEl.min = new Date().toISOString().slice(0, 10);   // no past expiries
+      expEl.addEventListener('change', () => {
+        _expiry = expEl.value || defaultExpiry();
+        if (!expEl.value) expEl.value = _expiry;
+        syncExecuteButton();
+      });
+    }
+  }
+
+  /** Enable Execute only when there's something executable on the table. */
+  function syncExecuteButton() {
+    const btn = document.getElementById('os-execute');
+    const msg = document.getElementById('os-execute-msg');
+    if (!btn) return;
+
+    const optionLegs = _legs.filter((l) => l.kind !== 'stock');
+    const hasStock   = _legs.some((l) => l.kind === 'stock');
+
+    if (!_legs.length) {
+      btn.disabled = true;
+      if (msg) { msg.textContent = 'Build a strategy above first.'; msg.style.color = 'var(--muted)'; }
+    } else if (hasStock) {
+      // The paper account models options only — a share leg has nowhere to go.
+      btn.disabled = true;
+      if (msg) {
+        msg.textContent = 'This strategy includes a stock leg. The paper account tracks options only, '
+                        + 'so it can\'t hold the shares — pick a strategy without a share position to execute here.';
+        msg.style.color = 'var(--amber, #ffb547)';
+      }
+    } else {
+      btn.disabled = false;
+      const n = optionLegs.length;
+      if (msg) { msg.textContent = `${n} leg${n === 1 ? '' : 's'} ready to open.`; msg.style.color = 'var(--muted)'; }
+    }
+  }
+
+  /**
+   * Confirmation sheet listing exactly what will be opened, the net debit or
+   * credit, and the modelled max loss — so the cost is visible before
+   * anything is placed.
+   */
+  function openExecuteConfirm() {
+    document.getElementById('os-exec-modal')?.remove();
+    const region = window.UI?.getRegion?.() || { key: 'US', currencySymbol: '$' };
+    const cur = region.currencySymbol || '$';
+    const legs = _legs.filter((l) => l.kind !== 'stock');
+    if (!legs.length) return;
+
+    // netPremium() already multiplies by SHARES_PER_CONTRACT, so this is a
+    // total dollar figure, not per-share. Positive = credit, negative = debit.
+    const net = netPremium(legs);
+    const isCredit = net > 0;
+    const stratName = document.getElementById('os-strat-title')?.textContent || 'Strategy';
+
+    const overlay = document.createElement('div');
+    overlay.id = 'os-exec-modal';
+    overlay.className = 'aq-overlay';
+    overlay.innerHTML = `
+      <div class="aq-modal" style="max-width:560px">
+        <header>
+          <div>
+            <h3 style="margin:0">Open ${legs.length} leg${legs.length === 1 ? '' : 's'} — ${_ticker}</h3>
+            <div class="sub">${stratName} · paper account, virtual money</div>
+          </div>
+          <button class="btn ghost btn-icon" data-close>✕</button>
+        </header>
+        <div class="aq-body">
+          <div style="overflow-x:auto;margin-bottom:14px">
+            <table>
+              <thead><tr><th>Side</th><th>Type</th><th>Strike</th><th>Expiry</th><th>Qty</th><th>Premium</th></tr></thead>
+              <tbody>
+                ${legs.map((l) => `
+                  <tr>
+                    <td><span class="pill" style="font-size:11px">${l.side === 'short' ? 'SELL' : 'BUY'}</span></td>
+                    <td>${String(l.type || '').toUpperCase()}</td>
+                    <td>${cur}${Number(l.strike).toFixed(2)}</td>
+                    <td style="white-space:nowrap">${legExpiry(l)}</td>
+                    <td>${Math.floor(Number(l.contracts) || 1)}</td>
+                    <td>${cur}${Number(l.premium).toFixed(2)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div style="padding:14px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--border-soft)">
+            <div style="display:flex;justify-content:space-between;font-weight:700">
+              <span>Net ${isCredit ? 'credit received' : 'debit paid'}</span>
+              <span class="${isCredit ? 'pos' : 'neg'}">${cur}${Math.abs(net).toFixed(2)}</span>
+            </div>
+            <div class="sub" style="font-size:11.5px;margin-top:6px">
+              Each contract covers 100 shares. Fills use the premiums shown in the builder, with no
+              slippage or commission — real fills will differ.
+            </div>
+          </div>
+          <div class="sub" id="os-exec-err" style="font-size:12px;min-height:16px;margin-top:10px;color:var(--red-2)"></div>
+        </div>
+        <footer style="display:flex;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:1px solid var(--border-soft)">
+          <button class="btn ghost" data-close>Cancel</button>
+          <button class="btn" id="os-exec-go">Open ${legs.length} position${legs.length === 1 ? '' : 's'}</button>
+        </footer>
+      </div>`;
+    document.body.appendChild(overlay);
+
+    const close = () => overlay.remove();
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    overlay.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+
+    overlay.querySelector('#os-exec-go').addEventListener('click', async () => {
+      const go = overlay.querySelector('#os-exec-go');
+      const err = overlay.querySelector('#os-exec-err');
+      go.disabled = true;
+      go.textContent = 'Opening…';
+      err.textContent = '';
+      try {
+        // Stamp the builder's expiry onto any leg that doesn't carry its own.
+        const dated = legs.map((l) => ({ ...l, expiry: legExpiry(l) }));
+        const res = await window.PaperAccount.placeStrategy(region.key, dated, {
+          ticker: _ticker,
+          strategyName: stratName,
+        });
+        if (!res.ok) {
+          err.textContent = res.error;
+          go.disabled = false;
+          go.textContent = `Open ${legs.length} position${legs.length === 1 ? '' : 's'}`;
+          return;
+        }
+        close();
+        toast(`Opened ${res.positions.length} ${_ticker} leg${res.positions.length === 1 ? '' : 's'} — see Options → Paper Account`, 'success');
+        // Refresh the paper account view if it's already been rendered.
+        if (typeof window.refreshPaperAccount === 'function') {
+          window.refreshPaperAccount().catch(() => {});
+        }
+      } catch (e2) {
+        err.textContent = 'Failed: ' + (e2?.message || e2);
+        go.disabled = false;
+        go.textContent = `Open ${legs.length} position${legs.length === 1 ? '' : 's'}`;
+      }
+    });
   }
 
   async function loadSpotAndBuild(ticker, strategyKey) {
@@ -902,6 +1210,9 @@
           <td><button class="btn ghost btn-icon" data-rm="${i}" title="Remove">✕</button></td>
         </tr>`;
     }).join('');
+
+    // Keep the Execute button in step with what's actually on the table.
+    syncExecuteButton();
   }
 
   function renderPayoff() {

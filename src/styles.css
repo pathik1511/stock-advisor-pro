@@ -596,6 +596,7 @@ input[type="number"],
 input[type="text"],
 input[type="email"],
 input[type="password"],
+input[type="date"],
 select {
   width: 100%;
   padding: 11px 14px;
@@ -3734,4 +3735,43 @@ body[data-theme="light"] .topbar-actions > .market-pill,
 body[data-theme="light"] .topbar-actions > .live-badge {
   border: 1px solid rgba(10, 15, 31, 0.12);
   background: rgba(10, 15, 31, 0.025);
+}
+
+/* ---- Date inputs ----------------------------------------------------- */
+/* <input type="date"> renders a NATIVE Chromium widget. Adding it to the
+   shared input rule fixes the box, but the value text and the calendar
+   button are drawn by the browser and stay light unless `color-scheme`
+   tells it otherwise — which is why the field showed up as a white slab
+   among the dark inputs. */
+input[type="date"] {
+  color-scheme: dark;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+/* The little calendar glyph: dim by default, brighten on hover so it reads
+   as a control rather than decoration. */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+  opacity: 0.45;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+input[type="date"]:hover::-webkit-calendar-picker-indicator,
+input[type="date"]:focus::-webkit-calendar-picker-indicator {
+  opacity: 0.9;
+}
+/* Don't grey out the year/month/day spinners we aren't editing. */
+input[type="date"]::-webkit-datetime-edit-text,
+input[type="date"]::-webkit-datetime-edit-month-field,
+input[type="date"]::-webkit-datetime-edit-day-field,
+input[type="date"]::-webkit-datetime-edit-year-field {
+  color: var(--text);
+}
+
+/* Light mode: hand the native widget back to the light renderer. */
+body[data-theme="light"] input[type="date"] { color-scheme: light; }
+body[data-theme="light"] input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: none;
+  opacity: 0.55;
 }

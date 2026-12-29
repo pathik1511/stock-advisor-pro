@@ -1315,7 +1315,7 @@ app.whenReady().then(() => {
   // Auto-update check — only meaningful for the packaged build, not in dev mode.
   // We delay 5 seconds so first-launch UX (window appearing, etc.) happens
   // without a parallel background download in flight.
-  if (autoUpdater && app.isPackaged) {
+  if (autoUpdater && app.isPackaged && UPDATES_SUPPORTED) {
     setTimeout(() => {
       autoUpdater.checkForUpdates().catch((e) => console.warn('[updater] initial check failed:', e?.message || e));
     }, 5_000);
@@ -1325,6 +1325,87 @@ app.whenReady().then(() => {
     }, 4 * 60 * 60_000);
   }
 });
+
+/* ============================================================
+   Can this build actually apply an update in place?
+   ----------------------------------------------------------------
+   On macOS, electron-updater delegates to Squirrel.Mac, which
+   verifies the running app's code signature before swapping in a
+   new version. This app is built with `identity: null` (see
+   package.json build.mac) — deliberately, because signing requires
+   a paid Apple Developer certificate — so Squirrel refuses with
+   "Could not get code signature for running application" and the
+   user sees a raw error.
+   Windows (NSIS) has no such requirement and updates fine.
+   So on macOS we don't pretend: no background checks, and the UI
+   points at the Releases page instead of a button that can't work.
+   ============================================================ */
+const UPDATES_SUPPORTED = process.platform !== 'darwin';
+const RELEASES_URL = 'https://github.com/pathik1511/stock-advisor-pro/releases/latest';
+
+/** Compare two semver-ish strings. Returns >0 if a is newer than b. */
+function _cmpVersion(a, b) {
+  const pa = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+/**
+ * macOS update check.
+ *
+ * Squirrel.Mac won't swap in an unsigned build, so we can't auto-install.
+ * What we CAN do is everything up to that point: read the same
+ * latest-mac.yml that electron-updater publishes alongside the release,
+ * compare versions, and hand back a direct .dmg link. The user gets a real
+ * "update available" answer and a one-click download instead of a signature
+ * error — the only manual part is dragging the new app to Applications.
+ *
+ * Returns the same { ok, info } shape the Windows path uses, plus
+ * `manualDownload` and `downloadUrl` so the renderer knows to offer a link.
+ */
+async function _macCheckUpdate() {
+  const current = app.getVersion();
+  try {
+    const r = await fetch(`${RELEASES_URL}/download/latest-mac.yml`, {
+      redirect: 'follow',
+      headers: { 'Accept': 'text/yaml,text/plain,*/*' },
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const yml = await r.text();
+
+    // latest-mac.yml is small and flat; a regex avoids pulling in a parser.
+    const version = (yml.match(/^version:\s*(.+)$/m) || [])[1]?.trim();
+    const file = (yml.match(/^\s*-?\s*url:\s*(.+\.dmg)\s*$/m) || [])[1]?.trim();
+    if (!version) throw new Error('could not read version from latest-mac.yml');
+
+    const downloadUrl = file
+      ? `${RELEASES_URL}/download/${encodeURIComponent(file)}`
+      : RELEASES_URL;
+
+    if (_cmpVersion(version, current) <= 0) {
+      return { ok: true, upToDate: true, info: { version }, current };
+    }
+    return {
+      ok: true,
+      updateAvailable: true,
+      manualDownload: true,          // macOS can't self-install unsigned
+      info: { version },
+      current,
+      downloadUrl,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      manualDownload: true,
+      downloadUrl: RELEASES_URL,
+      error: `Could not check for updates (${e?.message || e}).`,
+    };
+  }
+}
 
 /* ============================================================
    Auto-update events — broadcast to renderer + show notifications
@@ -1373,6 +1454,7 @@ if (autoUpdater) {
 ipcMain.handle('updater:check', async () => {
   if (!autoUpdater) return { ok: false, error: 'auto-updater unavailable' };
   if (!app.isPackaged) return { ok: false, error: 'auto-update only works in the packaged build, not in dev mode' };
+  if (!UPDATES_SUPPORTED) return _macCheckUpdate();
   try {
     const r = await autoUpdater.checkForUpdates();
     return { ok: true, info: r ? { version: r.updateInfo?.version } : null };

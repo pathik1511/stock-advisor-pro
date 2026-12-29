@@ -2,6 +2,11 @@
 
 All notable changes to Stock Advisor Pro.
 
+## [1.0.24] - 2026-12-29
+
+- Fixed the Mac app reporting itself as "damaged" on Apple Silicon — the app bundle is now ad-hoc signed
+- Check for updates now works on macOS — it finds new versions and links straight to the download
+
 ## [1.0.23] - 2026-12-29
 
 - Options Simulator can now execute a strategy — one click opens every leg in your paper account

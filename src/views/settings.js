@@ -503,9 +503,52 @@
     if (updCheck) updCheck.addEventListener('click', async () => {
       if (updStatus) updStatus.textContent = 'Checking…';
       const r = await window.api.updaterCheck();
+
+      // macOS path: the app is unsigned, so Squirrel can't self-install.
+      // updater:check still returns a real answer plus a .dmg link, so turn
+      // that into a working download rather than an error.
+      if (r && r.manualDownload) {
+        // Version strings come from a fetched YAML file, so escape before
+        // putting them anywhere near innerHTML.
+        const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) =>
+          ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+        if (r.updateAvailable) {
+          if (updStatus) {
+            updStatus.innerHTML =
+              `Version <strong>${esc(r.info.version)}</strong> is available (you have ${esc(r.current)}). ` +
+              `macOS can't install it in place because this build isn't Apple-signed — ` +
+              `download it and drag it to Applications.`;
+          }
+          if (updInstall) {
+            updInstall.style.display = 'inline-flex';
+            updInstall.textContent = `Download ${r.info.version}`;
+            updInstall.dataset.mode = 'download';
+            updInstall.onclick = () => window.api.openExternal(r.downloadUrl);
+          }
+        } else if (r.upToDate) {
+          if (updStatus) updStatus.textContent = `You're on the latest version (v${r.info.version}).`;
+          if (updInstall) updInstall.style.display = 'none';
+        } else {
+          if (updStatus) updStatus.textContent = r.error || 'Check failed';
+          if (updInstall) {
+            updInstall.style.display = 'inline-flex';
+            updInstall.textContent = 'Open Releases page';
+            updInstall.dataset.mode = 'download';
+            updInstall.onclick = () => window.api.openExternal(r.downloadUrl);
+          }
+        }
+        return;
+      }
+
       if (!r.ok && updStatus) updStatus.textContent = r.error || 'Check failed';
     });
     if (updInstall) updInstall.addEventListener('click', () => {
+      // On macOS this same button is repurposed as a download link (the app
+      // is unsigned, so there's nothing to restart into). The Mac path sets
+      // dataset.mode and its own onclick — bail so we don't also fire
+      // quitAndInstall, which is the signature error we're avoiding.
+      if (updInstall.dataset.mode === 'download') return;
       if (confirm('Restart Stock Advisor Pro now to install the update?')) {
         window.api.updaterInstallNow();
       }

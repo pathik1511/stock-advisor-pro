@@ -26,7 +26,7 @@ Never lower the threshold, exclude files, or skip a test to get a pass. Fix the 
 
 Check financial maths against known textbook values with `.toBeCloseTo(value, 2)`. Also test 0 days to expiry, 0% volatility, zero or negative prices, and empty input: nothing may return `NaN` or crash.
 
-`main.js` and `preload.js` are outside `src/` and not covered by these tests. Check changes to them by running the app.
+Code for the main process that can be separated from Electron goes in `src/main/` with unit tests (see `local-store.js`). `main.js` and `preload.js` are outside `src/` and not covered by these tests. Check changes to them by running the app.
 
 ## How the app is built
 
@@ -41,6 +41,8 @@ Check financial maths against known textbook values with `.toBeCloseTo(value, 2)
 - `prompt()` doesn't work in Electron. Use `src/dialogs.js`.
 - Escape any text from users or the internet before putting it in HTML.
 - Background saves (price marks, timestamps) must pass `quiet` to `storeSet`, or cloud sync treats them as user edits.
+- Never use the Mac Keychain (`safeStorage` on macOS). The app has no Apple certificate, so macOS asks for a password after every update.
+- Never overwrite a saved data file that can't be opened. Rename it.
 - Broker statements are private. Read them on this computer only, and never put imported trades in notes, exports or AI requests. The AI fallback needs the user's explicit consent each time.
 
 ## Releasing

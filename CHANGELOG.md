@@ -47,6 +47,7 @@ Things that didn't work
 - Pressing Esc in a dialog left the app thinking it was still open
 - Year-to-date charts are no longer blank in the first days of January
 - The 1D chart no longer splits the trading day in time zones far from New York
+- Mac: the app no longer asks for the keychain password after each update, or fails to open without it. If you have data from an older version, it asks once whether to unlock it
 
 ### Behind the scenes
 - Added an automated test suite covering every function in the app's interface code

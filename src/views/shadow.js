@@ -93,7 +93,7 @@
           <li>Come back here and upload it — parsed locally on your device</li>
         </ol>
         <div class="sub" style="margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1);padding:16px;background:var(--green-soft);border-left:3px solid var(--green);border-radius:8px">
-          🔒 <strong>Privacy:</strong> All parsing runs in this app on your machine. Your statement text is never uploaded, sent, or shared with anyone. Trades stored locally are encrypted at rest via your OS keychain.
+          🔒 <strong>Privacy:</strong> All parsing runs in this app on your machine. Your statement text is never uploaded, sent, or shared with anyone. Trades are saved on this computer in an encrypted file.
         </div>
       </section>
     `;

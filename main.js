@@ -309,90 +309,40 @@ function chartToRows(json) {
 /* ============================================================
    electron-store with at-rest encryption.
    ----------------------------------------------------------------
-   The data file (`stock-advisor-pro-data.json` in app userData) is
-   encrypted using Electron's `safeStorage` API, which uses the OS
-   keychain — Windows DPAPI (tied to the Windows user account),
-   macOS Keychain, or libsecret on Linux. The encrypted file looks
-   like base64 gibberish on disk; another OS user (or anyone with
-   filesystem access) cannot decrypt it.
+   How the file is encrypted, and what happens when it can't be
+   opened, is in src/main/local-store.js.
 
-   Backwards compatible: if the file already exists in plaintext
-   (legacy installs), we decode it as plain JSON. The next save
-   re-writes it encrypted automatically. New installs are encrypted
-   from the very first write.
-
-   Failsafe: if `safeStorage.isEncryptionAvailable()` returns false
-   (unusual — happens if the user's OS keychain is broken or under
-   sandboxed environments), we fall back to plaintext rather than
-   bricking the app. We log a warning so this is visible.
+   use-mock-keychain stops Chromium itself from asking for the Mac
+   Keychain at startup (it wants a key for cookies). It must be set
+   before the app is ready.
    ============================================================ */
+if (process.platform === 'darwin') app.commandLine.appendSwitch('use-mock-keychain');
+
+/** macOS: offer to unlock data saved by version 1.0.25 or older. */
+function _askUnlockOldData(failed) {
+  return dialog.showMessageBoxSync({
+    type: failed ? 'warning' : 'question',
+    title: 'Stock Advisor Pro',
+    message: failed ? 'That didn\'t work' : 'Bring over your saved data?',
+    detail: (failed ? 'macOS didn\'t unlock the data. ' : 'An older version locked its data with the Mac Keychain. ')
+      + 'If you choose Unlock, macOS asks for your keychain password once. It\'s usually the password you use to log in to this Mac.\n\n'
+      + 'If you choose Start Fresh, you can sign in to get your cloud copy. The old file is kept on this Mac.',
+    buttons: ['Unlock', 'Start Fresh'], defaultId: 0, cancelId: 1,
+  }) === 0;
+}
+const _readOldKeychainPassword = () => require('child_process').execFileSync('/usr/bin/security',
+  ['find-generic-password', '-w', '-s', `${app.getName()} Safe Storage`], { encoding: 'utf8', timeout: 180_000 }).trim();
+
 let Store, store;
 try {
   Store = require('electron-store');
-
-  // We need to wait until the app is ready before safeStorage is usable.
-  // Electron-store reads the file on construction, so we defer construction
-  // until after the `ready` event. Until then, IPC reads queue via awaitStore().
+  // safeStorage only works once the app is ready, and electron-store reads the
+  // file when it's created. Until then, IPC reads wait in _awaitStore().
   app.whenReady().then(() => {
-    const encryptionAvailable = (() => {
-      try { return safeStorage.isEncryptionAvailable(); }
-      catch { return false; }
-    })();
-    if (!encryptionAvailable) {
-      console.warn('[store] safeStorage not available — falling back to plaintext.');
-    }
-
-    const opts = {
-      name: 'stock-advisor-pro-data',
-    };
-
-    if (encryptionAvailable) {
-      // Custom serializers: we encode the entire JSON blob with safeStorage
-      // and write it as base64 to disk. Reading does the reverse, with a
-      // graceful fall-back to plaintext for legacy data files.
-      opts.serialize = (value) => {
-        const json = JSON.stringify(value, null, '\t');
-        try {
-          const enc = safeStorage.encryptString(json);
-          // Prefix marker so we can detect on read whether the file is
-          // encrypted or plaintext (legacy)
-          return 'enc:v1:' + enc.toString('base64');
-        } catch (e) {
-          console.warn('[store] encrypt failed, writing plaintext:', e.message);
-          return json;
-        }
-      };
-      opts.deserialize = (raw) => {
-        if (!raw) return {};
-        if (raw.startsWith('enc:v1:')) {
-          try {
-            const buf = Buffer.from(raw.slice('enc:v1:'.length), 'base64');
-            const decoded = safeStorage.decryptString(buf);
-            return JSON.parse(decoded);
-          } catch (e) {
-            console.error('[store] decrypt failed — data may be corrupt:', e.message);
-            return {};
-          }
-        }
-        // Legacy plaintext JSON (pre-encryption installs). Will be re-saved
-        // encrypted on the next write.
-        try { return JSON.parse(raw); }
-        catch { return {}; }
-      };
-    }
-
-    store = new Store(opts);
-
-    // One-time legacy migration: if the file was loaded as plaintext,
-    // immediately rewrite it encrypted. This is detected by setting an
-    // internal flag the very first time we get an encrypted-eligible store.
-    if (encryptionAvailable && !store.get('_storage:encrypted', false)) {
-      store.set('_storage:encrypted', true);
-      // The set() above causes electron-store to write the entire JSON
-      // through our serialize() function, which encrypts it. Done.
-      console.log('[store] migrated to encrypted-at-rest format');
-    }
-
+    store = new Store(require('./src/main/local-store').storeOptions({
+      platform: process.platform, dir: app.getPath('userData'), safeStorage,
+      ask: _askUnlockOldData, readKeychain: _readOldKeychainPassword,
+    }));
   });
 } catch (e) {
   console.error('[main] electron-store not installed. Run `npm install`. ', e.message);

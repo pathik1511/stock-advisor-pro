@@ -9,7 +9,7 @@
   const cur = () => window.UI?.getRegion?.()?.currencySymbol || '$';
   const pct = (v, d = 1) => (Number.isFinite(v) ? (v * 100).toFixed(d) + '%' : '—');
   const NEAR = 15;   // strikes shown each side of the money by default
-  const IV_TF = { '1M': 31, '3M': 92, '6M': 183, '1Y': 366 };
+  const IV_TF = ['1M', '3M', '6M', 'YTD', '1Y'];
 
   /** Draw the chain for `symbol` into `root`. Safe to call repeatedly. */
   async function render(root, symbol, keep = {}) {
@@ -20,12 +20,12 @@
     const st = { day: keep.day, all: !!keep.all };
 
     root.innerHTML = `<div class="loading"><span class="spinner"></span> Loading ${esc(symbol)} options…</div>`;
-    const chain = await E().loadChain(symbol, st.day).catch(() => null);
+    const chain = await E().loadChain(symbol, st.day);
     if (stale()) return;
     if (!chain) {
       root.innerHTML = `<div class="empty" style="border:none;padding:24px;text-align:center">
         <div>No options found for ${esc(symbol)}.</div>
-        <div class="sub" style="margin-top:6px;font-size:12px">Yahoo Finance has no option chain for this ticker, or it couldn't be reached. Small companies and most non-US tickers don't have one.</div></div>`;
+        <div class="sub" style="margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1)">Yahoo Finance has no option chain for this ticker, or it couldn't be reached. Small companies and most non-US tickers don't have one.</div></div>`;
       return;
     }
 
@@ -43,10 +43,10 @@
         </div>
       </div>
       <div data-oc="table" style="overflow-x:auto"></div>
-      <div class="sub" style="font-size:11.5px;margin-top:10px"><strong>+</strong> adds to your real holdings. <strong>💵</strong> paper trades with virtual money. IV with a ~ is estimated from the last trade because there's no live quote.</div>
-      <details class="customize-panel" data-oc="iv" style="margin-top:14px">
+      <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:8px"><strong>+</strong> adds to your real holdings. <strong>💵</strong> paper trades with virtual money. IV with a ~ is estimated from the last trade because there's no live quote.</div>
+      <details class="customize-panel" data-oc="iv" style="margin-top:16px">
         <summary><span>Historic IV</span><span class="customize-summary">Is this option expensive compared with its own past?</span></summary>
-        <div data-oc="ivbody" style="margin-top:14px"></div>
+        <div data-oc="ivbody" style="margin-top:16px"></div>
       </details>`;
     const q = (n) => root.querySelector(`[data-oc="${n}"]`);
 
@@ -125,13 +125,13 @@
           <button class="aq-side aq-side-buy active" data-side="long">Buy</button>
           <button class="aq-side aq-side-sell" data-side="short">Sell</button>
         </div>
-        <div class="form-row" style="margin-bottom:12px">
+        <div class="form-row" style="margin-bottom:16px">
           <div><label for="pt-n">Contracts</label><input id="pt-n" type="number" min="1" step="1" value="1" /></div>
           <div><label for="pt-px">Price per share</label><input id="pt-px" type="number" min="0" step="0.01" value="${price.long.toFixed(2)}" /></div>
         </div>
         <label for="pt-note">Note (optional)</label>
         <textarea id="pt-note" class="ui-note" rows="2" placeholder="Why this trade?"></textarea>
-        <div class="ui-summary" id="pt-sum" style="margin-top:12px"></div>
+        <div class="ui-summary" id="pt-sum" style="margin-top:16px"></div>
         <div class="ui-err" id="pt-err"></div>`,
       foot: `<button class="btn ghost" data-close>Cancel</button><button class="btn" id="pt-go"></button>`,
     });
@@ -184,7 +184,7 @@
    */
   async function drawIV(box, symbol) {
     box.innerHTML = `<div class="loading"><span class="spinner"></span> Working out past IV…</div>`;
-    const base = await E().loadChain(symbol).catch(() => null);
+    const base = await E().loadChain(symbol);
     const now = Date.now();
     const range = { period1: new Date(now - 420 * 864e5), period2: new Date(now), interval: '1d' };
 
@@ -192,7 +192,7 @@
     // near the money, the most-held one trades most days.
     const far = base?.expirations.filter((e) => e.unix * 1000 > now + 45 * 864e5)
       .sort((a, b) => Math.abs(a.unix * 1000 - now - 120 * 864e5) - Math.abs(b.unix * 1000 - now - 120 * 864e5))[0];
-    const chain = far ? await E().loadChain(symbol, far.day).catch(() => null) : base;
+    const chain = far ? await E().loadChain(symbol, far.day) : base;
     const pick = chain?.spot ? chain.calls
       .filter((c) => c.contractSymbol && Math.abs(c.strike - chain.spot) / chain.spot < 0.06)
       .sort((a, b) => (b.openInterest || 0) - (a.openInterest || 0))[0] : null;
@@ -211,16 +211,16 @@
     }
 
     box.innerHTML = `
-      <div class="oc-bar"><div class="tf-chips">${Object.keys(IV_TF).map((k) => `<button class="tf-chip ${k === '6M' ? 'active' : ''}" data-tf="${k}">${k}</button>`).join('')}</div>
+      <div class="oc-bar">${window.Timeframe.html('iv', IV_TF, '6M')}
         <div class="oc-stats" data-iv="stats"></div></div>
-      <div class="chart-wrap" style="height:260px"><canvas></canvas></div>
-      <div class="sub" style="font-size:11.5px;margin-top:10px">
+      <div class="chart-wrap" style="height:256px"><canvas></canvas></div>
+      <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:8px">
         ${past.length ? `<strong>Implied</strong> is rebuilt from past prices of one contract (${cur()}${pick.strike} call, ${E().fmtDay(Date.parse(chain.day))}), so days it didn't trade are missing. ` : `Yahoo has no past option prices for this ticker, so implied volatility builds up from today, one reading for each day you open the chain. `}
         <strong>Realized</strong> is how much the stock actually moved over the previous 30 trading days. Implied well above realized means options are pricing in bigger moves than the stock has been making.
       </div>`;
 
     const draw = (tf) => {
-      const from = E().dayOf(now - IV_TF[tf] * 864e5);
+      const from = E().dayOf(window.Timeframe.start(tf));
       const cut = (a) => a.filter((p) => p.d >= from);
       const [a, b, c] = [cut(past), cut(hv), cut(saved)];
       const days = [...new Set([...a, ...b, ...c].map((p) => p.d))].sort();
@@ -242,11 +242,8 @@
       box.querySelector('[data-iv="stats"]').innerHTML = ivs.length > 1
         ? `<span>Now <strong>${pct(ivs[ivs.length - 1])}</strong></span><span>Low <strong>${pct(Math.min(...ivs))}</strong></span><span>High <strong>${pct(Math.max(...ivs))}</strong></span>` : '';
     };
-    box.querySelectorAll('[data-tf]').forEach((b) => (b.onclick = () => {
-      box.querySelectorAll('[data-tf]').forEach((x) => x.classList.toggle('active', x === b));
-      draw(b.dataset.tf);
-    }));
-    draw('6M');
+    window.Timeframe.bind(box, 'iv', draw);
+    draw(window.Timeframe.current('iv', IV_TF, '6M'));
   }
 
   window.OptionsChainView = { render, openTrade };

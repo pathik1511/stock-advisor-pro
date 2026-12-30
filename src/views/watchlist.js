@@ -65,7 +65,7 @@
     }
 
     const commodityChips = COMMODITIES.map(c =>
-      `<button class="btn ghost w-quick" data-quick="${c.ticker}" title="${c.label} ETF — adds ${c.ticker} to your watchlist">${c.emoji} ${c.label} <span class="sub" style="font-size:10.5px;margin-left:4px">${c.ticker}</span></button>`
+      `<button class="btn ghost w-quick" data-quick="${c.ticker}" title="${c.label} ETF — adds ${c.ticker} to your watchlist">${c.emoji} ${c.label} <span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-left:4px">${c.ticker}</span></button>`
     ).join('');
 
     root.innerHTML = `
@@ -74,7 +74,7 @@
         <div>
           <div class="mh-label">Watchlist</div>
           <div class="mh-value gradient" id="w-hero-count">0</div>
-          <div class="mh-change up">
+          <div class="mh-change">
             <span>${wl.length === 0 ? 'add a ticker to start tracking' : `${wl.length} ticker${wl.length === 1 ? '' : 's'} watched`}</span>
           </div>
         </div>
@@ -90,11 +90,11 @@
           <span>Add to watchlist</span>
           <span class="customize-summary">${wl.length} ticker${wl.length === 1 ? '' : 's'} watched · gold/silver chips inside</span>
         </summary>
-        <div style="padding:14px 0 0">
-          <div class="sub" style="margin-bottom:14px;font-size:12.5px;line-height:1.55">
+        <div style="padding:16px 0 0">
+          <div class="sub" style="margin-bottom:16px;font-size:var(--fs-1);line-height:var(--lh-1);">
             Type any US ticker, or click a quick-add chip for the most common metals &amp; commodity ETFs.
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">
             ${commodityChips}
           </div>
           <div class="form-row">
@@ -103,7 +103,7 @@
             <div><label>Sell above ($, optional)</label><input id="w-sell" type="number" step="any" placeholder="1200"/></div>
             <div><label>Notes</label><input id="w-notes" type="text" placeholder="AI beneficiary"/></div>
           </div>
-          <div style="margin-top:12px">
+          <div style="margin-top:16px">
             <button class="btn" id="w-add">Add</button>
             <button class="btn secondary" id="w-refresh">Refresh live prices</button>
           </div>
@@ -182,11 +182,12 @@
     const byS = new Map(quotes.map(q => [q.symbol, q]));
 
     root.innerHTML = `
+      <div class="trend-bar"><span class="sub">Trend</span><div data-trend-slot></div></div>
       <div style="overflow-x:auto">
         <table>
           <thead><tr>
             <th>Ticker</th><th>Price</th><th>Chg %</th>
-            <th class="sparkline-cell">30d trend</th>
+            <th class="sparkline-cell" data-trend-head>1M trend</th>
             <th>52-wk range</th>
             <th>Buy below</th><th>Sell above</th><th>Signal</th><th>Notes</th><th></th>
           </tr></thead>
@@ -216,7 +217,7 @@
                   <td class="wl-buy" data-buy="${w.buy ?? ''}">${w.buy != null ? fmt.usd(w.buy, 2) : '—'}</td>
                   <td class="wl-sell" data-sell="${w.sell ?? ''}">${w.sell != null ? fmt.usd(w.sell, 2) : '—'}</td>
                   <td class="wl-signal">${signal}</td>
-                  <td>${w.notes || ''}</td>
+                  <td>${window.UIDialog.esc(w.notes)}</td>
                   <td style="white-space:nowrap">
                     <button class="btn ghost btn-icon" data-alert-row="${w.ticker}" data-alert-price="${price ?? 0}" title="Set price alert">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
@@ -246,15 +247,10 @@
       });
     });
 
-    // Fetch sparkline history for all tickers in parallel, then render
-    if (window.UI?.loadSparklineHistory) {
-      window.UI.loadSparklineHistory(tickers, { days: 30 }).then((histBy) => {
-        for (const t of tickers) {
-          const cell = root.querySelector(`[data-spark="${t}"]`);
-          if (cell) cell.innerHTML = window.UI.sparkline(histBy[t] || []);
-        }
-      }).catch(() => { /* sparklines are best-effort polish */ });
-    }
+    window.Timeframe.trend({
+      id: 'watch-trend', attr: 'data-spark', tickers, cells: root,
+      slot: root.querySelector('[data-trend-slot]'), header: root.querySelector('[data-trend-head]'),
+    });
     root.querySelectorAll('[data-del]').forEach(btn => btn.addEventListener('click', async () => {
       const i = parseInt(btn.dataset.del);
       const cur = await window.UI.regionStoreGet('watchlist', []);

@@ -45,13 +45,13 @@
           <div>
             <label>Universe</label>
             <select id="f-universe">
-              <option value="all" selected>All curated</option>
-              <option value="large">Only Large-Cap</option>
-              <option value="growth">Growth-oriented</option>
+              <option value="all" selected>Everything</option>
+              <option value="large">Large companies ($10B+)</option>
+              <option value="growth">Growing 10%+ a year</option>
             </select>
           </div>
         </div>
-        <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+        <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
           <button class="btn" id="f-run">Load &amp; screen</button>
           <button class="btn secondary" id="f-reset">Reset filters</button>
           <button class="btn ghost" id="f-csv">Export CSV</button>
@@ -135,23 +135,28 @@
           const ks = qs?.defaultKeyStatistics || {};
           const fd = qs?.financialData || {};
           const ap = qs?.assetProfile || qs?.summaryProfile || {};
+          const val = (v) => { const n = Number(v?.raw ?? v ?? NaN); return Number.isFinite(n) ? n : null; };
+          const pctOf = (v) => (val(v) == null ? null : val(v) * 100);
+          const last = val(price.regularMarketPrice), prev = val(price.regularMarketPreviousClose);
           return {
             symbol: u.s,
             name: price.longName || price.shortName || u.n,
             sector: ap.sector || u.sector || '—',
             industry: ap.industry || '—',
-            price: price.regularMarketPrice?.raw ?? price.regularMarketPrice,
-            change: price.regularMarketChangePercent?.raw ?? price.regularMarketChangePercent,
-            mcap: price.marketCap?.raw ?? price.marketCap,
-            pe: sd.trailingPE?.raw ?? sd.trailingPE,
-            peFwd: sd.forwardPE?.raw ?? sd.forwardPE,
-            pb: ks.priceToBook?.raw ?? ks.priceToBook,
-            roe: (fd.returnOnEquity?.raw ?? fd.returnOnEquity) * 100,
-            de: fd.debtToEquity?.raw ?? fd.debtToEquity,
-            divYield: (sd.dividendYield?.raw ?? sd.dividendYield) * 100,
-            epsGrowth: (fd.earningsGrowth?.raw ?? fd.earningsGrowth) * 100,
-            revGrowth: (fd.revenueGrowth?.raw ?? fd.revenueGrowth) * 100,
-            profitMargin: (fd.profitMargins?.raw ?? fd.profitMargins) * 100,
+            price: last,
+            // This endpoint gives the change as a fraction, not a percent
+            change: last && prev ? (last / prev - 1) * 100 : pctOf(price.regularMarketChangePercent),
+            mcap: val(price.marketCap),
+            pe: val(sd.trailingPE),
+            peFwd: val(sd.forwardPE),
+            pb: val(ks.priceToBook),
+            roe: pctOf(fd.returnOnEquity),
+            // Yahoo reports 80 for a ratio of 0.80
+            de: val(fd.debtToEquity) == null ? null : val(fd.debtToEquity) / 100,
+            divYield: pctOf(sd.dividendYield),
+            epsGrowth: pctOf(fd.earningsGrowth),
+            revGrowth: pctOf(fd.revenueGrowth),
+            profitMargin: pctOf(fd.profitMargins),
           };
         } catch (e) {
           return { symbol: u.s, name: u.n, sector: u.sector, error: true };
@@ -163,6 +168,11 @@
     applyFilters();
   }
 
+  // Yahoo's sector names → the ones in our dropdown
+  const YAHOO_SECTOR = {
+    'Financial Services': 'Financials', 'Consumer Defensive': 'Consumer Staples', 'Consumer Cyclical': 'Consumer Discretionary',
+  };
+
   function applyFilters() {
     const mcap = parseFloat(document.getElementById('f-mcap').value) || 0;
     const peMax = parseFloat(document.getElementById('f-pe-max').value);
@@ -171,6 +181,7 @@
     const de = parseFloat(document.getElementById('f-de').value);
     const div = parseFloat(document.getElementById('f-div').value);
     const sector = document.getElementById('f-sector').value;
+    const universe = document.getElementById('f-universe').value;
 
     const filtered = lastData.filter(r => {
       if (mcap && !(r.mcap >= mcap)) return false;
@@ -179,7 +190,9 @@
       if (isFinite(roe) && !(r.roe && r.roe >= roe)) return false;
       if (isFinite(de) && !(r.de != null && r.de <= de)) return false;
       if (isFinite(div) && !(r.divYield && r.divYield >= div)) return false;
-      if (sector && r.sector !== sector) return false;
+      if (sector && (YAHOO_SECTOR[r.sector] || r.sector) !== sector) return false;
+      if (universe === 'large' && !(r.mcap >= 10e9)) return false;
+      if (universe === 'growth' && !(r.revGrowth >= 10)) return false;
       return true;
     });
 
@@ -215,12 +228,13 @@
     });
 
     root.innerHTML = `
+      <div class="trend-bar"><span class="sub">Trend</span><div data-trend-slot></div></div>
       <div style="overflow-x:auto">
         <table id="f-table">
           <thead>
             <tr>
               ${cols.map(c => `<th class="sortable" data-key="${c.k}">${c.l}${sortKey===c.k ? (sortDir===-1?' ▼':' ▲') : ''}</th>`).join('')}
-              <th class="sparkline-cell">30d</th>
+              <th class="sparkline-cell" data-trend-head>1M trend</th>
             </tr>
           </thead>
           <tbody>
@@ -240,16 +254,11 @@
       </div>
     `;
 
-    // Async-load sparklines (capped to 50 visible rows to avoid hammering Yahoo)
-    if (window.UI?.loadSparklineHistory) {
-      const tickers = sorted.slice(0, 50).map(r => r.symbol);
-      window.UI.loadSparklineHistory(tickers, { days: 30 }).then((histBy) => {
-        for (const t of tickers) {
-          const cell = root.querySelector(`[data-sspark="${t}"]`);
-          if (cell) cell.innerHTML = window.UI.sparkline(histBy[t] || []);
-        }
-      }).catch(() => {});
-    }
+    // Capped to the first 50 rows to avoid hammering Yahoo
+    window.Timeframe.trend({
+      id: 'screen-trend', attr: 'data-sspark', tickers: sorted.slice(0, 50).map((r) => r.symbol), cells: root,
+      slot: root.querySelector('[data-trend-slot]'), header: root.querySelector('[data-trend-head]'),
+    });
 
     root.querySelectorAll('th.sortable').forEach(th => {
       th.addEventListener('click', () => {

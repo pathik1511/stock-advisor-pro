@@ -1,11 +1,13 @@
 {
   "name": "stock-advisor-pro",
-  "version": "1.0.25",
+  "version": "1.0.26",
   "description": "Enterprise-grade US stock investment advisor: live data, Monte Carlo, MPT optimizer, technicals, screener, watchlist, news, alerts, PDF/Excel export.",
   "main": "main.js",
   "scripts": {
     "check": "node scripts/check.js",
-    "test": "node --test test/paper.test.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "prestart": "node scripts/check.js",
     "start": "electron .",
     "dev": "electron . --dev",
@@ -39,8 +41,16 @@
     "electron-updater": "^6.3.9"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@vitest/coverage-v8": "^4.1.12",
     "electron": "^41.3.0",
-    "electron-builder": "^24.13.3"
+    "electron-builder": "^24.13.3",
+    "jsdom": "^27.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vitest": "^4.1.12"
   },
   "build": {
     "appId": "com.stockadvisor.pro",

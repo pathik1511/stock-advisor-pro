@@ -18,20 +18,20 @@
     root.innerHTML = `
       <section class="card" style="margin-bottom:16px">
         <h2>Market region</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           Pick the market you trade in. The whole app re-tunes — universe, currency, default tickers, news region, market hours.
         </div>
         <div class="theme-picker" style="grid-template-columns:repeat(3, 1fr);max-width:760px">
           <button class="theme-opt ${region === 'US' ? 'active' : ''}" data-region="US">
-            <span style="font-size:22px">🇺🇸</span>
+            <span style="font-size:var(--fs-3);line-height:var(--lh-3)">🇺🇸</span>
             <div><strong>United States</strong><span class="sub">NYSE · NASDAQ · USD</span></div>
           </button>
           <button class="theme-opt ${region === 'IN' ? 'active' : ''}" data-region="IN">
-            <span style="font-size:22px">🇮🇳</span>
+            <span style="font-size:var(--fs-3);line-height:var(--lh-3)">🇮🇳</span>
             <div><strong>India</strong><span class="sub">NSE · BSE · INR</span></div>
           </button>
           <button class="theme-opt ${region === 'CA' ? 'active' : ''}" data-region="CA">
-            <span style="font-size:22px">🇨🇦</span>
+            <span style="font-size:var(--fs-3);line-height:var(--lh-3)">🇨🇦</span>
             <div><strong>Canada</strong><span class="sub">TSX · TSXV · CAD</span></div>
           </button>
         </div>
@@ -39,21 +39,21 @@
 
       <section class="card" style="margin-bottom:16px">
         <h2>Display scale</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           The app picks a sensible zoom level based on your screen size on first launch. Drag the slider or press <strong>Ctrl + / Ctrl &minus; / Ctrl 0</strong> any time to adjust. Useful if text feels too small on a 4K monitor or too cramped on a small laptop.
         </div>
-        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
           <button class="btn ghost" id="s-zoom-out" title="Ctrl −">−</button>
           <input type="range" id="s-zoom-slider" min="60" max="180" step="5" style="flex:1;min-width:200px;max-width:360px" />
           <button class="btn ghost" id="s-zoom-in"  title="Ctrl =">+</button>
-          <span class="sub" id="s-zoom-value" style="font-family:var(--font-mono);font-size:13px;min-width:50px;text-align:right">100%</span>
+          <span class="sub" id="s-zoom-value" style="font-family:var(--font-mono);font-size:var(--fs-2);line-height:var(--lh-2);min-width:50px;text-align:right">100%</span>
           <button class="btn ghost" id="s-zoom-reset" title="Ctrl 0">Reset</button>
         </div>
       </section>
 
       <section class="card" style="margin-bottom:16px">
         <h2>Appearance</h2>
-        <div class="sub" style="margin-bottom:14px">Choose a theme. <strong>System</strong> matches your OS setting and switches automatically when you toggle dark mode there.</div>
+        <div class="sub" style="margin-bottom:16px">Choose a theme. <strong>System</strong> matches your OS setting and switches automatically when you toggle dark mode there.</div>
         <div class="theme-picker">
           <button class="theme-opt ${theme === 'system' ? 'active' : ''}" data-theme="system">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
@@ -72,23 +72,23 @@
 
       <section class="card" style="margin-bottom:16px">
         <h2>Account &amp; cloud sync</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           Your account syncs your portfolio, watchlist, alerts, and settings across devices.
         </div>
         <div id="cloud-signed-block" style="display:none">
-          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px;background:rgba(0,208,156,0.06);border:1px solid rgba(0,208,156,0.30);border-radius:10px">
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px;background:rgba(0,208,156,0.06);border:1px solid rgba(0,208,156,0.30);border-radius:8px">
             <svg viewBox="0 0 24 24" fill="none" stroke="var(--green-2)" stroke-width="2" style="width:20px;height:20px;flex-shrink:0"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1"/><path d="M22 4 12 14.1l-3-3"/></svg>
             <div style="flex:1;min-width:200px">
-              <div style="font-weight:600;font-size:14px">Signed in as <span id="cloud-email-display">—</span></div>
-              <div class="sub" id="cloud-last-sync" style="font-size:11.5px;margin-top:2px">never synced</div>
+              <div style="font-weight:600;font-size:var(--fs-2);line-height:var(--lh-2)">Signed in as <span id="cloud-email-display">—</span></div>
+              <div class="sub" id="cloud-last-sync" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:4px">never synced</div>
             </div>
             <button class="btn" id="cloud-sync-now">Sync now</button>
             <button class="btn ghost" id="cloud-signout">Sign out</button>
           </div>
-          <div class="sub" id="cloud-sync-msg" style="margin-top:8px;font-size:12px"></div>
+          <div class="sub" id="cloud-sync-msg" style="margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1)"></div>
         </div>
         <div id="cloud-not-signed" style="display:none">
-          <div class="sub" style="padding:14px;background:rgba(255,181,71,0.06);border:1px solid rgba(255,181,71,0.30);border-radius:10px;font-size:12.5px">
+          <div class="sub" style="padding:16px;background:rgba(255,181,71,0.06);border:1px solid rgba(255,181,71,0.30);border-radius:8px;font-size:var(--fs-1);line-height:var(--lh-1)">
             You're not signed in. Local data won't sync to the cloud. Restart the app to see the sign-in screen.
           </div>
         </div>
@@ -96,12 +96,12 @@
 
       <section class="card" style="margin-bottom:16px">
         <h2>AI summaries</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           When enabled, every news article gets a <strong>✨ AI summary</strong> button. Click it and the app fetches the full article, sends it to your AI, and shows a plain-English 4–6 bullet summary inline — no need to leave the app or read the whole piece.
           <br><br>
           <strong>Recommended: Google Gemini</strong> — free tier with no credit card (60 requests/min). Get a key at <a href="#" id="s-ai-link" style="color:var(--accent)">aistudio.google.com</a> in 2 minutes.
         </div>
-        <div class="form-row" style="margin-bottom:10px">
+        <div class="form-row" style="margin-bottom:8px">
           <div>
             <label>Provider</label>
             <select id="s-ai-provider">
@@ -117,7 +117,7 @@
             <input id="s-ai-model" type="text" placeholder="auto-pick if blank" style="font-family:var(--font-mono)" />
           </div>
         </div>
-        <div id="s-bedrock-region-wrap" style="display:none;margin-bottom:10px">
+        <div id="s-bedrock-region-wrap" style="display:none;margin-bottom:8px">
           <label>AWS Region</label>
           <select id="s-bedrock-region" style="max-width:280px">
             <option value="us-east-1">us-east-1 (N. Virginia)</option>
@@ -126,7 +126,7 @@
             <option value="ap-south-1">ap-south-1 (Mumbai)</option>
             <option value="ap-northeast-1">ap-northeast-1 (Tokyo)</option>
           </select>
-          <div class="sub" style="font-size:11.5px;margin-top:4px">
+          <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:4px">
             Endpoint used: <code>bedrock-runtime.&lt;region&gt;.amazonaws.com</code>. Default model
             <code>anthropic.claude-3-5-haiku-20241022-v1:0</code>. Use a Bedrock <em>API key</em>
             (Bearer token) from AWS console — SigV4 signing is not required.
@@ -134,34 +134,34 @@
         </div>
         <label>API key</label>
         <input id="s-ai-key" type="text" placeholder="paste your API key (AIza... / sk-... / sk-ant-... / ABSK...)" style="font-family:var(--font-mono);max-width:640px" />
-        <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
+        <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" id="s-ai-save">Save</button>
-          <span class="sub" id="s-ai-status" style="align-self:center;font-size:12px"></span>
+          <span class="sub" id="s-ai-status" style="align-self:center;font-size:var(--fs-1);line-height:var(--lh-1)"></span>
         </div>
       </section>
 
       <section class="card" style="margin-bottom:16px">
         <h2>Brand logos</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           By default we pull ticker logos from a couple of free image services. Coverage is decent for major US stocks but spotty for ETFs, Indian stocks, and small caps — those fall back to a colored letter circle.
           <br><br>
           For <strong>full coverage of every ticker</strong> (including NSE/BSE), get a free <a href="#" id="s-logodev-link" style="color:var(--accent)">Logo.dev API token</a> — 10,000 logo loads/month free, no credit card. Paste it below.
         </div>
         <label>Logo.dev API token (optional)</label>
         <input id="s-logodev" type="text" placeholder="pk_..." value="${(await window.api.storeGet('logodev.token','')).replace(/"/g,'&quot;')}" style="font-family:var(--font-mono);max-width:520px" />
-        <div style="margin-top:12px"><button class="btn" id="s-logodev-save">Save token</button></div>
+        <div style="margin-top:16px"><button class="btn" id="s-logodev-save">Save token</button></div>
       </section>
 
       <section class="card" style="margin-bottom:16px">
         <h2>Updates</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           The app checks for new versions automatically every 4 hours and downloads them in the background. When an update is ready, you'll get a Windows notification and can restart to install.
         </div>
-        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
           <div style="flex:1;min-width:200px">
-            <div style="font-size:13px;font-weight:600">Current version: <span id="upd-current">—</span></div>
-            <div class="sub" id="upd-status" style="font-size:12px;margin-top:4px">checking…</div>
-            <div class="sub" id="upd-progress" style="font-size:11.5px;margin-top:4px;display:none"></div>
+            <div style="font-size:var(--fs-2);line-height:var(--lh-2);font-weight:600">Current version: <span id="upd-current">—</span></div>
+            <div class="sub" id="upd-status" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:4px">checking…</div>
+            <div class="sub" id="upd-progress" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:4px;display:none"></div>
           </div>
           <button class="btn" id="upd-install" style="display:none">Restart &amp; install update</button>
           <button class="btn ghost" id="upd-check">Check for updates</button>
@@ -170,60 +170,60 @@
 
       <section class="card" style="margin-bottom:16px">
         <h2>Diagnostics</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           If something looks off (e.g. a holding you added isn't showing up), click below to see exactly what's stored.
           Press <strong>F12</strong> any time to open DevTools.
         </div>
         <button class="btn ghost" id="s-diag-storage">Show storage state</button>
-        <pre id="s-diag-out" style="display:none;margin-top:14px;padding:14px;background:rgba(0,0,0,.3);border:1px solid var(--border-soft);border-radius:8px;font-family:var(--font-mono);font-size:11.5px;line-height:1.55;max-height:360px;overflow:auto;white-space:pre-wrap;color:var(--text-2)"></pre>
+        <pre id="s-diag-out" style="display:none;margin-top:16px;padding:16px;background:rgba(0,0,0,.3);border:1px solid var(--border-soft);border-radius:8px;font-family:var(--font-mono);font-size:var(--fs-1);line-height:var(--lh-1);max-height:360px;overflow:auto;white-space:pre-wrap;color:var(--text-2)"></pre>
       </section>
 
       <section class="card" style="margin-bottom:16px">
         <h2>Personalize</h2>
-        <div class="sub" style="margin-bottom:14px">Your display name shows up in the Dashboard greeting.</div>
+        <div class="sub" style="margin-bottom:16px">Your display name shows up in the Dashboard greeting.</div>
         <label>Your name</label>
         <input id="s-name" type="text" placeholder="Jay" value="${(displayName || '').replace(/"/g, '&quot;')}" style="max-width:340px" />
-        <div style="margin-top:12px"><button class="btn" id="s-name-save">Save name</button></div>
+        <div style="margin-top:16px"><button class="btn" id="s-name-save">Save name</button></div>
       </section>
 
       <section class="card" style="margin-bottom:16px">
         <h2>News alerts</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           Surface major headlines for stocks in your portfolio — earnings, M&amp;A, downgrades, FDA approvals,
           dividend changes, layoffs. Runs every 30 minutes in the background, even when the app is in the tray.
           Articles older than 12 hours are skipped. Each headline is alerted only once.
         </div>
-        <label style="display:flex;align-items:center;gap:12px;cursor:pointer">
-          <input type="checkbox" id="s-news-alerts" style="width:18px;height:18px;cursor:pointer" ${newsAlertsEnabled ? 'checked' : ''} />
+        <label style="display:flex;align-items:center;gap:16px;cursor:pointer">
+          <input type="checkbox" id="s-news-alerts" ${newsAlertsEnabled ? 'checked' : ''} />
           <div>
             <div style="font-weight:600">Alert me to major portfolio news</div>
-            <div class="sub" style="font-size:12px">Desktop notification + entry on the Alerts tab whenever something material breaks.</div>
+            <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">Desktop notification + entry on the Alerts tab whenever something material breaks.</div>
           </div>
         </label>
-        <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <div style="margin-top:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <button class="btn ghost" id="s-news-check">Check for major news now</button>
           <button class="btn secondary" id="s-news-clear">Clear all news alerts</button>
-          <span class="sub" id="s-news-msg" style="font-size:12px"></span>
+          <span class="sub" id="s-news-msg" style="font-size:var(--fs-1);line-height:var(--lh-1)"></span>
         </div>
-        <div class="sub" style="font-size:11.5px;margin-top:8px;color:var(--muted)">
+        <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:8px;color:var(--muted)">
           Clearing removes only auto-generated news alerts — price alerts you armed yourself are kept.
         </div>
       </section>
 
       <section class="card" style="margin-bottom:16px">
         <h2>Startup &amp; background</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           When enabled, Stock Advisor Pro launches automatically every time you sign in to your computer
           and runs silently in the system tray. Your price alerts will keep firing in the background — close
           the window any time, you'll still get notifications.
         </div>
 
-        <div style="display:flex;flex-direction:column;gap:14px">
-          <label style="display:flex;align-items:center;gap:12px;cursor:pointer">
-            <input type="checkbox" id="s-autostart" ${auto.enabled ? 'checked' : ''} style="width:18px;height:18px;cursor:pointer" />
+        <div style="display:flex;flex-direction:column;gap:16px">
+          <label style="display:flex;align-items:center;gap:16px;cursor:pointer">
+            <input type="checkbox" id="s-autostart" ${auto.enabled ? 'checked' : ''} />
             <div>
               <div style="font-weight:600">Start with system</div>
-              <div class="sub" style="font-size:12px">
+              <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">
                 ${auto.platform === 'darwin'
                   ? 'Adds the app to System Settings → General → Login Items.'
                   : auto.platform === 'win32'
@@ -233,19 +233,19 @@
             </div>
           </label>
 
-          <label style="display:flex;align-items:center;gap:12px;cursor:pointer;padding-left:30px">
-            <input type="checkbox" id="s-autostart-hidden" ${auto.hidden ? 'checked' : ''} ${!auto.enabled ? 'disabled' : ''} style="width:18px;height:18px;cursor:pointer" />
+          <label style="display:flex;align-items:center;gap:16px;cursor:pointer;padding-left:32px">
+            <input type="checkbox" id="s-autostart-hidden" ${auto.hidden ? 'checked' : ''} ${!auto.enabled ? 'disabled' : ''} />
             <div>
               <div style="font-weight:600">Start hidden in system tray</div>
-              <div class="sub" style="font-size:12px">No window pops up at login — just the tray icon. Click the tray icon (or open via the Start menu) when you want to see the dashboard.</div>
+              <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">No window pops up at login — just the tray icon. Click the tray icon (or open via the Start menu) when you want to see the dashboard.</div>
             </div>
           </label>
         </div>
 
-        <div class="sub" id="s-autostart-msg" style="margin-top:12px;font-size:12px;display:none"></div>
+        <div class="sub" id="s-autostart-msg" style="margin-top:16px;font-size:var(--fs-1);line-height:var(--lh-1);display:none"></div>
 
         ${!auto.isPackaged ? `
-          <div class="callout warn" style="background:var(--amber-soft);border-left:3px solid var(--amber);padding:10px 14px;border-radius:6px;margin-top:14px;font-size:12.5px;color:#ffd580">
+          <div class="callout warn" style="background:var(--amber-soft);border-left:3px solid var(--amber);padding:8px 16px;border-radius:8px;margin-top:16px;font-size:var(--fs-1);line-height:var(--lh-1);color:#ffd580">
             <strong>Heads-up:</strong> auto-start has no effect when running via <code>npm start</code>. Build the installer
             (<code>npm run build:win</code> on Windows, <code>npm run build:mac</code> on Mac) and install the produced
             app — the toggle takes effect after that.
@@ -254,26 +254,26 @@
 
       <section class="card" style="margin-bottom:16px">
         <h2>Real-time data (Finnhub)</h2>
-        <div class="sub" style="margin-bottom:14px">
+        <div class="sub" style="margin-bottom:16px">
           Yahoo Finance prices are <strong>15–20 minutes delayed</strong> per SEC rules. To get real-time
           ticks (like Robinhood / SoFi), connect a <strong>free Finnhub API key</strong>. The app will
           open a WebSocket to Finnhub and stream live trades to the Dashboard, Portfolio and Watchlist.
         </div>
 
-        <div class="grid g-2" style="gap:12px;margin-bottom:14px">
+        <div class="grid g-2" style="gap:16px;margin-bottom:16px">
           <div class="stat">
             <div class="k">Connection</div>
             <div class="v" id="s-conn">${status.connected ? '<span class="pill green">LIVE</span>' : '<span class="pill">Disconnected</span>'}</div>
           </div>
           <div class="stat">
             <div class="k">Key on file</div>
-            <div class="v" id="s-key-masked" style="font-size:15px">${masked || '<span class="pill red">none</span>'}</div>
+            <div class="v" id="s-key-masked" style="font-size:var(--fs-2);line-height:var(--lh-2)">${masked || '<span class="pill red">none</span>'}</div>
           </div>
         </div>
 
         <label>Finnhub API key</label>
         <input id="s-key" type="text" placeholder="paste your finnhub.io API key here" value="${currentKey || ''}" style="font-family:monospace" />
-        <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
+        <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
           <button class="btn" id="s-save">Save & connect</button>
           <button class="btn secondary" id="s-clear">Clear key</button>
           <button class="btn ghost" id="s-get-key">Get a free key →</button>
@@ -282,7 +282,7 @@
 
       <section class="card" style="margin-bottom:16px">
         <h2>How to get a free Finnhub key (2 minutes)</h2>
-        <ol style="color:var(--muted);line-height:1.8;font-size:14px;padding-left:22px">
+        <ol style="color:var(--muted);font-size:var(--fs-2);line-height:var(--lh-2);padding-left:24px">
           <li>Go to <a href="#" id="s-fh-link" style="color:var(--accent)">finnhub.io/register</a></li>
           <li>Sign up with email — no credit card needed</li>
           <li>On your dashboard, copy the <strong>API key</strong></li>
@@ -296,7 +296,7 @@
 
       <section class="card">
         <h2>What's real-time?</h2>
-        <ul style="color:var(--muted);line-height:1.7;font-size:14px;list-style:square inside;padding-left:6px">
+        <ul style="color:var(--muted);font-size:var(--fs-2);line-height:var(--lh-2);list-style:square inside;padding-left:8px">
           <li><strong>Finnhub (free):</strong> Real-time US equity trades via WebSocket — used for Dashboard / Portfolio / Watchlist price tiles.</li>
           <li><strong>Yahoo Finance:</strong> Still used for 5-year history, fundamentals (P/E, Debt/Equity, etc.), Monte-Carlo, MPT, Screener, Technicals and News.</li>
           <li><strong>Market hours only:</strong> Ticks only flow when US markets are open (9:30am–4pm ET, Mon–Fri). Outside hours you'll see the last trade price.</li>
@@ -345,7 +345,8 @@
         const newRegion = btn.dataset.region;
         if (window.UI?.setRegion) await window.UI.setRegion(newRegion);
         document.querySelectorAll('.theme-opt[data-region]').forEach((b) => b.classList.toggle('active', b === btn));
-        toast(`Switched to ${newRegion === 'IN' ? '🇮🇳 India (NSE/BSE)' : '🇺🇸 United States'}`, 'success');
+        const picked = window.UI.REGIONS[newRegion];
+        toast(`Switched to ${picked.flag} ${picked.label}`, 'success');
         // Re-render anything that depends on region by going home — easier than
         // patching every cached number across the app.
         if (window.navigate) window.navigate('dashboard');
@@ -360,6 +361,7 @@
       const lastSyncEl   = document.getElementById('cloud-last-sync');
       const emailDispEl  = document.getElementById('cloud-email-display');
       const session = await window.Cloud.getSession().catch(() => null);
+      if (!signedBlock || !notSigned) return;      // left Settings meanwhile
       if (session) {
         signedBlock.style.display = 'block';
         notSigned.style.display   = 'none';

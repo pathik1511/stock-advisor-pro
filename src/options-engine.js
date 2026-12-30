@@ -29,7 +29,9 @@
    * Load one expiry. `day` is 'YYYY-MM-DD' or omitted for the nearest.
    * Returns null when Yahoo has no chain or doesn't list that day.
    */
-  async function loadChain(ticker, day) {
+  const loadChain = (ticker, day) => _load(ticker, day).catch(() => null);   // never throws
+
+  async function _load(ticker, day) {
     const base = await _fetch(ticker);
     if (!base?.options?.length) return null;
     const expirations = (base.expirationDates || []).map((u) => ({ unix: Number(u), day: dayOf(u * 1000) }));
@@ -88,7 +90,7 @@
       jobs.get(k).legs.push(p);
     }
     await Promise.all([...jobs.values()].map(async ({ ticker, day, legs }) => {
-      const chain = await loadChain(ticker, day).catch(() => null);
+      const chain = await loadChain(ticker, day);
       if (!chain) return;
       for (const p of legs) {
         const m = markOf(findContract(chain, p.type, p.strike));
@@ -105,14 +107,51 @@
     const p = d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
     return x >= 0 ? 1 - p : p;
   }
+  /**
+   * European option value. Always a finite number ≥ 0: at expiry it is
+   * intrinsic value, with no volatility it is the discounted certain payoff,
+   * and inputs that make no sense (missing, negative strike) are worth 0.
+   */
   function bsPrice(type, S, K, T, sigma, r = RISK_FREE) {
-    if (T <= 0 || sigma <= 0) return Math.max(0, type === 'call' ? S - K : K - S);
+    if (![S, K, T, sigma, r].every(Number.isFinite) || K <= 0) return 0;
+    const s = Math.max(0, S);
+    const flat = (k) => Math.max(0, type === 'call' ? s - k : k - s);
+    if (T <= 0) return flat(K);
+    if (sigma <= 0 || s === 0) return flat(K * Math.exp(-r * T));
     const sq = sigma * Math.sqrt(T);
     const d1 = (Math.log(S / K) + (r + sigma * sigma / 2) * T) / sq;
     const d2 = d1 - sq;
     const disc = K * Math.exp(-r * T);
     return type === 'call' ? S * _cdf(d1) - disc * _cdf(d2) : disc * _cdf(-d2) - S * _cdf(-d1);
   }
+  /**
+   * How the price reacts to everything else:
+   *   delta  per $1 on the stock          gamma  change in delta per $1
+   *   theta  per calendar day             vega   per 1 point of volatility
+   *   rho    per 1 point of interest rate
+   */
+  function greeks(type, S, K, T, sigma, r = RISK_FREE) {
+    const zero = { delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0 };
+    if (![S, K, T, sigma, r].every(Number.isFinite) || S <= 0 || K <= 0) return zero;
+    const call = type === 'call';
+    if (T <= 0 || sigma <= 0) {      // no uncertainty left: it moves 1:1 or not at all
+      const k = K * Math.exp(-r * Math.max(0, T));
+      return { ...zero, delta: call ? (S > k ? 1 : 0) : (S < k ? -1 : 0) };
+    }
+    const sq = sigma * Math.sqrt(T);
+    const d1 = (Math.log(S / K) + (r + sigma * sigma / 2) * T) / sq, d2 = d1 - sq;
+    const pdf = Math.exp(-d1 * d1 / 2) / Math.sqrt(2 * Math.PI);
+    const disc = K * Math.exp(-r * T);
+    const sign = call ? 1 : -1;
+    return {
+      delta: call ? _cdf(d1) : _cdf(d1) - 1,
+      gamma: pdf / (S * sq),
+      theta: (-S * pdf * sigma / (2 * Math.sqrt(T)) - sign * r * disc * _cdf(sign * d2)) / 365,
+      vega: S * pdf * Math.sqrt(T) / 100,
+      rho: sign * T * disc * _cdf(sign * d2) / 100,
+    };
+  }
+
   /** Volatility that reproduces `price`; null when no volatility can. */
   function impliedVol(type, price, S, K, T, r = RISK_FREE) {
     if (![price, S, K, T].every((v) => Number.isFinite(v) && v > 0)) return null;
@@ -223,10 +262,44 @@
       if (l.kind === 'stock' || l.type === 'stock') {
         return sum + sign * (S - Number(l.costBasis || 0)) * Number(l.shares || 0);
       }
-      const K = Number(l.strike);
+      const K = Number(l.strike) || 0;
       const intr = l.type === 'call' ? Math.max(0, S - K) : Math.max(0, K - S);
       return sum + sign * (intr - Number(l.premium || 0)) * Number(l.contracts || 0) * 100;
     }, 0);
+  }
+
+  const _isStock = (l) => l.kind === 'stock' || l.type === 'stock';
+  const _size = (l) => (l.side === 'short' ? -1 : 1) * (_isStock(l) ? Number(l.shares) || 0 : (Number(l.contracts) || 0) * 100);
+
+  /**
+   * Profit or loss if the stock is at S on a given date (ms). Each leg needs
+   * `day` (its expiry) and `iv`; legs past their expiry count at intrinsic.
+   */
+  function valueOn(legs, S, when) {
+    return (legs || []).reduce((sum, l) => sum + _size(l) * (_isStock(l)
+      ? S - (Number(l.costBasis) || 0)
+      : bsPrice(l.type, S, Number(l.strike), Math.max(0, yearsTo(l.day, when)), Number(l.iv) || 0) - (Number(l.premium) || 0)), 0);
+  }
+
+  /** Greeks for the whole position, in dollars. Shares add delta only. */
+  function netGreeks(legs, S, when = Date.now()) {
+    const out = { delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0 };
+    for (const l of legs || []) {
+      const g = _isStock(l) ? { ...out, delta: 1, gamma: 0, theta: 0, vega: 0, rho: 0 }
+        : greeks(l.type, S, Number(l.strike), Math.max(0, yearsTo(l.day, when)), Number(l.iv) || 0);
+      for (const k of Object.keys(out)) out[k] += _size(l) * g[k];
+    }
+    return out;
+  }
+
+  /** Where a sampled curve crosses zero. */
+  function crossings(xs, ys) {
+    const out = [];
+    for (let i = 1; i < ys.length; i++) {
+      if (ys[i - 1] === 0 || ys[i - 1] * ys[i] >= 0) continue;
+      out.push(xs[i - 1] + (ys[i - 1] / (ys[i - 1] - ys[i])) * (xs[i] - xs[i - 1]));
+    }
+    return out;
   }
 
   /**
@@ -260,8 +333,8 @@
 
   window.OptionsEngine = {
     dayOf, fmtDay, loadChain, loadThirtyDayChain, clearCache, findContract, markOf, fetchMarks,
-    bsPrice, impliedVol, contractIV, atmIV, yearsTo,
+    bsPrice, greeks, impliedVol, contractIV, atmIV, yearsTo,
     recordIV, savedIV, ivFromHistory, realizedVol,
-    payoffAt, analyze,
+    payoffAt, valueOn, netGreeks, crossings, analyze,
   };
 })();

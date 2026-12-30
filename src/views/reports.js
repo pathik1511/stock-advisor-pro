@@ -10,11 +10,11 @@
     root.innerHTML = `
       <section class="card" style="margin-bottom:16px">
         <h2>Export reports</h2>
-        <div class="sub" style="margin-bottom:12px">
+        <div class="sub" style="margin-bottom:16px">
           Generate a professional report of the recommended portfolios (Low / Medium / High risk),
           Monte-Carlo projections, and your current holdings. Export as PDF or Excel.
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" id="r-pdf">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
             Export PDF
@@ -29,7 +29,7 @@
 
       <section class="card">
         <div class="section-head"><div><h2>What's included</h2></div></div>
-        <ul style="color:var(--muted);line-height:1.7;font-size:14px;list-style:square inside;padding-left:6px">
+        <ul style="color:var(--muted);font-size:var(--fs-2);line-height:var(--lh-2);list-style:square inside;padding-left:8px">
           <li>Investment inputs (amount, horizon, monthly contribution)</li>
           <li>Three risk-based portfolios with allocations and live prices</li>
           <li>Historical CAGR, volatility, Sharpe ratio for each portfolio</li>
@@ -76,7 +76,7 @@
     doc.text('Investor inputs', 40, y); y += 16;
     doc.setFontSize(10).setFont('helvetica', 'normal');
     doc.text(`Investment amount: $${data.amount.toLocaleString()}`, 40, y); y += 14;
-    doc.text(`Time horizon: ${data.years} year(s)`, 40, y); y += 14;
+    doc.text(`Time horizon: ${data.horizon}`, 40, y); y += 14;
     doc.text(`Monthly contribution: $${data.monthly.toLocaleString()}`, 40, y); y += 20;
 
     for (const [key, p] of Object.entries(PORTFOLIOS)) {
@@ -173,7 +173,11 @@
     doc.text(lines, 40, y);
 
     const pdfBytes = doc.output('arraybuffer');
-    const b64 = btoa(String.fromCharCode(...new Uint8Array(pdfBytes)));
+    // In slices: spreading a big file into one call overflows the stack.
+    const bytes = new Uint8Array(pdfBytes);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    const b64 = btoa(bin);
     const r = await window.api.saveFile({
       defaultName: `StockAdvisorPro-Report-${new Date().toISOString().slice(0,10)}.pdf`,
       filters: [{ name: 'PDF', extensions: ['pdf'] }],
@@ -194,7 +198,7 @@
       [],
       ['Investor inputs'],
       ['Amount',   data.amount],
-      ['Years',    data.years],
+      ['Horizon',  data.horizon],
       ['Monthly',  data.monthly],
       [],
       ['Portfolio projections'],

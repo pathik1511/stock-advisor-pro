@@ -48,10 +48,10 @@
             <div class="sub">Enter a ticker. Roughly 10–30 seconds while 7 AI calls run. Uses your configured provider from Settings.</div>
           </div>
         </div>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px">
-          <input id="desk-ticker" type="text" placeholder="AAPL" style="text-transform:uppercase;font-family:var(--font-mono);font-size:16px;padding:12px 14px;background:rgba(255,255,255,.03);border:1px solid var(--border-soft);border-radius:10px;color:var(--text);width:160px" />
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+          <input id="desk-ticker" type="text" placeholder="AAPL" style="text-transform:uppercase;font-family:var(--font-mono);font-size:var(--fs-2);line-height:var(--lh-2);padding:8px 16px;background:var(--glass-2);border:1px solid var(--border-soft);border-radius:8px;color:var(--text);width:160px" />
           <button class="btn" id="desk-run">Run brief</button>
-          <span class="sub" id="desk-status" style="font-size:12px;color:var(--muted)"></span>
+          <span class="sub" id="desk-status" style="font-size:var(--fs-1);line-height:var(--lh-1);color:var(--muted)"></span>
         </div>
       </section>
 
@@ -59,7 +59,7 @@
 
       <section class="card" id="desk-history-card" style="margin-top:16px;${list.length ? '' : 'display:none'}">
         <div class="section-head"><div><h2>Recent briefs</h2><div class="sub">Tap to open again.</div></div></div>
-        <div id="desk-history" class="grid g-2" style="gap:10px"></div>
+        <div id="desk-history" class="grid g-2" style="gap:8px"></div>
       </section>
     `;
 
@@ -75,13 +75,13 @@
       const ago = _timeAgo(r.generatedAt);
       const firstLine = String(r.brief || '').split('\n').find((s) => s.trim() && !s.startsWith('#')) || '';
       return `
-        <button class="card" data-desk-ticker="${r.ticker}" style="text-align:left;cursor:pointer;padding:14px;background:rgba(255,255,255,.02);border:1px solid var(--border-soft);border-radius:10px">
-          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
-            <strong style="font-family:var(--font-mono);font-size:15px">${r.ticker}</strong>
-            <span class="sub" style="font-size:11px">${ago}</span>
+        <button class="card" data-desk-ticker="${r.ticker}" style="text-align:left;cursor:pointer;padding:16px;background:var(--glass-2);border:1px solid var(--border-soft);border-radius:8px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+            <strong style="font-family:var(--font-mono);font-size:var(--fs-2);line-height:var(--lh-2)">${r.ticker}</strong>
+            <span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">${ago}</span>
           </div>
-          <div class="sub" style="font-size:12px;line-height:1.5">${_escape(firstLine.slice(0, 140))}${firstLine.length > 140 ? '…' : ''}</div>
-          <div class="sub" style="font-size:10.5px;margin-top:6px;color:var(--muted)">via ${r.provider}</div>
+          <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);">${_escape(firstLine.slice(0, 140))}${firstLine.length > 140 ? '…' : ''}</div>
+          <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:8px;color:var(--muted)">via ${r.provider}</div>
         </button>`;
     }).join('');
     box.querySelectorAll('[data-desk-ticker]').forEach((btn) => {
@@ -242,18 +242,18 @@
       const text = r.leads?.[k] || '';
       const verdict = _pickVerdict(text);
       return `
-        <details class="card" style="margin-bottom:10px;padding:0;background:rgba(255,255,255,.02);border:1px solid var(--border-soft);border-radius:10px">
-          <summary style="cursor:pointer;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;list-style:none">
-            <span style="display:flex;align-items:center;gap:10px">
-              <span style="font-size:18px">${meta.icon}</span>
+        <details class="card" style="margin-bottom:8px;padding:0;background:var(--glass-2);border:1px solid var(--border-soft);border-radius:8px">
+          <summary style="cursor:pointer;padding:16px 16px;display:flex;justify-content:space-between;align-items:center;list-style:none">
+            <span style="display:flex;align-items:center;gap:8px">
+              <span style="font-size:var(--fs-3);line-height:var(--lh-3)">${meta.icon}</span>
               <strong style="color:${meta.color}">${meta.label}</strong>
             </span>
             <span style="display:flex;gap:8px;align-items:center">
-              ${verdict ? `<span class="pill" style="background:${_verdictColor(verdict)};color:#fff;font-size:11px">${verdict}</span>` : ''}
-              <span class="sub" style="font-size:11px">expand ▾</span>
+              ${verdict ? `<span class="pill" style="background:${_verdictColor(verdict)};color:#fff;font-size:var(--fs-1);line-height:var(--lh-1)">${verdict}</span>` : ''}
+              <span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">expand ▾</span>
             </span>
           </summary>
-          <div style="padding:0 16px 16px 16px;color:var(--text-2);line-height:1.6;font-size:13.5px;white-space:pre-wrap">${_escape(text)}</div>
+          <div style="padding:0 16px 16px 16px;color:var(--text-2);font-size:var(--fs-2);line-height:var(--lh-2);white-space:pre-wrap">${_escape(text)}</div>
         </details>`;
     }).join('');
 
@@ -261,18 +261,18 @@
       <section class="card" style="margin-bottom:16px;border-left:3px solid var(--accent);background:linear-gradient(180deg, rgba(0,208,156,.04), transparent)">
         <div class="section-head">
           <div>
-            <div class="sub" style="font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:4px">CMIO brief — ${r.ticker}</div>
+            <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);color:var(--accent);margin-bottom:4px">CMIO brief — ${r.ticker}</div>
             <h2 style="margin:0">Client action plan</h2>
-            <div class="sub" style="font-size:11px;margin-top:4px">Generated ${generated} · via ${r.provider} · 7 AI calls (5 analysts + validator + CMIO)</div>
+            <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:4px">Generated ${generated} · via ${r.provider} · 7 AI calls (5 analysts + validator + CMIO)</div>
           </div>
           <button class="btn ghost" id="desk-rerun">Re-run</button>
         </div>
-        <div style="color:var(--text);line-height:1.65;font-size:14px;white-space:pre-wrap;margin-top:12px">${_mdish(r.brief || '')}</div>
+        <div style="color:var(--text);font-size:var(--fs-2);line-height:var(--lh-2);white-space:pre-wrap;margin-top:16px">${_mdish(r.brief || '')}</div>
       </section>
 
       <section class="card" style="margin-bottom:16px;border-left:3px solid var(--amber);background:rgba(255,181,71,.03)">
-        <h3 style="margin:0 0 6px 0;font-size:14px">📝 Desk editor's critique</h3>
-        <div style="color:var(--text-2);line-height:1.6;font-size:13px;white-space:pre-wrap">${_escape(r.validator || '')}</div>
+        <h3 style="margin:0 0 8px 0;font-size:var(--fs-2);line-height:var(--lh-2)">📝 Desk editor's critique</h3>
+        <div style="color:var(--text-2);font-size:var(--fs-2);line-height:var(--lh-2);white-space:pre-wrap">${_escape(r.validator || '')}</div>
       </section>
 
       <section class="card" style="margin-bottom:16px">
@@ -314,7 +314,7 @@
   function _mdish(s) {
     // Very light markdown — ## headings + bullets
     return _escape(s)
-      .replace(/^##\s+(.+)$/gm, '<h3 style="margin:14px 0 6px 0;font-size:14px;color:var(--accent)">$1</h3>')
+      .replace(/^##\s+(.+)$/gm, '<h3 style="margin:16px 0 8px 0;font-size:var(--fs-2);line-height:var(--lh-2);color:var(--accent)">$1</h3>')
       .replace(/^\s*[-•]\s+(.+)$/gm, '<div style="padding-left:16px;position:relative;margin:4px 0"><span style="position:absolute;left:2px;color:var(--accent)">•</span>$1</div>')
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   }

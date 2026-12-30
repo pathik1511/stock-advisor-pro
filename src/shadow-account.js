@@ -98,12 +98,13 @@
 
   function _detectFormat(header) {
     const has = (s) => header.some((h) => h.includes(s));
+    // Fidelity goes first: its export has every column SoFi's does, so the
+    // SoFi test below would claim it and then reject every row.
+    if (has('run date') && has('action') && has('symbol')) return 'fidelity';
     // SoFi: "Date, Symbol, Description, Type, Quantity, Price, Fees, Amount"
     if (has('symbol') && has('quantity') && has('type') && has('fees')) return 'sofi';
     // Schwab: "Date, Action, Symbol, Description, Quantity, Price, Fees & Comm, Amount"
     if (has('action') && has('symbol') && has('fees & comm')) return 'schwab';
-    // Fidelity: "Run Date, Action, Symbol, Description, Type, Quantity, Price ($), Commission ($), Fees ($), ..."
-    if (has('run date') && has('action') && has('symbol')) return 'fidelity';
     // Robinhood: "Activity Date, Process Date, Settle Date, Instrument, Description, Trans Code, Quantity, Price, Amount"
     if (has('trans code') && has('instrument')) return 'robinhood';
     // Zerodha: "Trade Date, Instrument, Trade Type, Quantity, Price, Order ID"
@@ -118,7 +119,9 @@
 
   function _parseRow(format, header, cols) {
     const col = (name) => {
-      const idx = header.findIndex((h) => h.includes(name));
+      // Exact name first: "transaction date" also contains "action".
+      let idx = header.indexOf(name);
+      if (idx < 0) idx = header.findIndex((h) => h.includes(name));
       return idx >= 0 ? (cols[idx] || '').trim() : '';
     };
     const num = (s) => {
@@ -221,7 +224,8 @@
           const closed = Math.min(remaining, lot.shares);
           const cost = closed * lot.price;
           const proceeds = closed * t.price;
-          const pl = proceeds - cost - (t.fee || 0);
+          // One sale can close several lots; each carries its share of the fee.
+          const pl = proceeds - cost - (t.fee || 0) * (closed / t.shares);
           const plPct = cost > 0 ? pl / cost : 0;
           rtrips.push({
             ticker: t.ticker,

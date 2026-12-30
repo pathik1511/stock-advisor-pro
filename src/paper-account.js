@@ -83,8 +83,8 @@
     };
   }
 
-  async function saveAccount(region, account) {
-    return window.api.storeSet(_key(region), account);
+  async function saveAccount(region, account, quiet = false) {
+    return window.api.storeSet(_key(region), account, quiet);
   }
 
   function resetAccount(region, startingCash) {
@@ -344,7 +344,7 @@
           p.markSource = 'stale';
         }
       }
-      await saveAccount(region, acc);
+      await saveAccount(region, acc, true);     // new prices, not an edit
       return acc;
     });
   }

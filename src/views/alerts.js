@@ -53,7 +53,7 @@
     const diff = a.lastPrice - a.threshold;
     const pct = (diff / a.threshold) * 100;
     const sign = diff >= 0 ? '+' : '';
-    return `<span class="sub" style="font-size:11px;color:${diff >= 0 ? 'var(--green)' : 'var(--red)'}">${sign}${diff.toFixed(2)} (${sign}${pct.toFixed(1)}%)</span>`;
+    return `<span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);color:${diff >= 0 ? 'var(--green)' : 'var(--red)'}">${sign}${diff.toFixed(2)} (${sign}${pct.toFixed(1)}%)</span>`;
   }
 
   function modeLabel(mode) {
@@ -70,7 +70,7 @@
         <div>
           <div class="mh-label">Active alerts</div>
           <div class="mh-value gradient" id="al-hero-active">0</div>
-          <div class="mh-change up">
+          <div class="mh-change">
             <span id="al-hero-sub">monitor runs every 60s in the background</span>
           </div>
         </div>
@@ -98,25 +98,25 @@
       </section>
 
       <section class="card" style="margin-bottom:16px">
-        <h2 style="margin:0 0 10px;font-size:15px">Add an alert</h2>
-        <div class="grid" style="grid-template-columns: 130px 130px 110px 130px 1fr 100px;gap:10px;align-items:end">
+        <h2 style="margin:0 0 8px;font-size:var(--fs-2);line-height:var(--lh-2)">Add an alert</h2>
+        <div class="grid" style="grid-template-columns: 130px 130px 110px 130px 1fr 100px;gap:8px;align-items:end">
           <div>
-            <div class="sub" style="font-size:11px;margin-bottom:4px">Ticker</div>
-            <input id="al-symbol" type="text" placeholder="AAPL" style="width:100%;text-transform:uppercase" />
+            <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-bottom:4px">Ticker</div>
+            <input id="al-symbol" type="text" placeholder="AAPL" style="width:100%;" />
           </div>
           <div>
-            <div class="sub" style="font-size:11px;margin-bottom:4px">Side</div>
+            <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-bottom:4px">Side</div>
             <select id="al-side">
               <option value="buy">Buy when below</option>
               <option value="sell">Sell when above</option>
             </select>
           </div>
           <div>
-            <div class="sub" style="font-size:11px;margin-bottom:4px">Threshold ($)</div>
+            <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-bottom:4px">Threshold ($)</div>
             <input id="al-threshold" type="number" step="0.01" min="0" placeholder="180.00" style="width:100%" />
           </div>
           <div>
-            <div class="sub" style="font-size:11px;margin-bottom:4px">Behavior</div>
+            <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-bottom:4px">Behavior</div>
             <select id="al-mode">
               <option value="one_shot" selected>One-shot</option>
               <option value="cooldown_daily">Daily cooldown</option>
@@ -124,14 +124,14 @@
             </select>
           </div>
           <div>
-            <div class="sub" style="font-size:11px;margin-bottom:4px">Notes (optional)</div>
+            <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-bottom:4px">Notes (optional)</div>
             <input id="al-notes" type="text" placeholder="earnings next week, support level, etc." style="width:100%" />
           </div>
           <div>
             <button class="btn primary" id="al-add" style="width:100%">Add alert</button>
           </div>
         </div>
-        <div class="sub" id="al-add-msg" style="margin-top:8px;font-size:12px;display:none"></div>
+        <div class="sub" id="al-add-msg" style="margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1);display:none"></div>
       </section>
 
       <!-- News alerts — major headlines for portfolio tickers, populated
@@ -168,7 +168,7 @@
             </button>
           </div>
         </div>
-        <div style="overflow:auto;border:1px solid var(--border-soft);border-radius:12px">
+        <div style="overflow:auto;border:1px solid var(--border-soft);border-radius:16px">
           <table id="al-table" style="width:100%">
             <thead>
               <tr>
@@ -196,7 +196,7 @@
           </div>
           <div><button class="btn ghost" id="al-clear-history">Clear history</button></div>
         </div>
-        <div style="overflow:auto;border:1px solid var(--border-soft);border-radius:12px">
+        <div style="overflow:auto;border:1px solid var(--border-soft);border-radius:16px">
           <table style="width:100%">
             <thead>
               <tr>
@@ -295,7 +295,7 @@
     const sub = document.getElementById('al-active-sub');
     if (!body) return;
     if (!rows.length) {
-      body.innerHTML = `<tr><td colspan="9" class="sub" style="text-align:center;padding:18px">No alerts yet — add one above.</td></tr>`;
+      body.innerHTML = `<tr><td colspan="9" class="sub" style="text-align:center;padding:16px">No alerts yet — add one above.</td></tr>`;
       if (sub) sub.textContent = 'No alerts yet.';
       return;
     }
@@ -318,7 +318,7 @@
           <td>${distanceLabel(a)}</td>
           <td>${statusPill(a)}</td>
           <td><span class="sub">${modeLabel(a.mode)}</span></td>
-          <td><span class="sub" style="font-size:12px">${escapeHtml(a.notes || '')}</span></td>
+          <td><span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">${escapeHtml(a.notes || '')}</span></td>
           <td style="text-align:right">
             ${reEnable}
             <button class="btn ghost" data-act="open"   data-id="${a.id}" title="Open chart">Chart</button>
@@ -333,7 +333,7 @@
     const body = document.getElementById('al-hist-tbody');
     if (!body) return;
     if (!rows.length) {
-      body.innerHTML = `<tr><td colspan="6" class="sub" style="text-align:center;padding:18px">No alerts have fired yet.</td></tr>`;
+      body.innerHTML = `<tr><td colspan="6" class="sub" style="text-align:center;padding:16px">No alerts have fired yet.</td></tr>`;
       return;
     }
     body.innerHTML = rows.map((h) => {
@@ -454,12 +454,8 @@
       } else if (act === 'open') {
         const list = await window.api.alertsList();
         const a = (list || []).find((x) => x.id === id);
-        if (a && window.navigate) {
-          window._jumpToTicker = a.symbol;
-          window.navigate('technicals');
-          // technicals view reads window._jumpToTicker on render if we add that hook;
-          // for now it at least navigates and the user can paste the symbol manually.
-        }
+        if (a) window.openTicker(a.symbol);
+        return;
       }
       await refresh();
     });

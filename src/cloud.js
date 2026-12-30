@@ -26,6 +26,9 @@
   const KEY_KEY    = 'cloud.supabase.anonKey';
   const KEY_SESS   = 'cloud.session';   // { access_token, refresh_token, expires_at, user: {id, email} }
   const KEY_LAST   = 'cloud.lastSync';  // ms timestamp of last successful sync
+  const KEY_EDITED = 'cloud.editedAt';  // ms of the newest local edit not yet uploaded, or 0
+  const KEY_USER   = 'cloud.lastUser';  // whose data is on this computer
+  const KEY_BACKUP = 'cloud.backup';    // local data as it was before the last download
 
   // App-state keys we sync (must match what the views actually read/write).
   // Anything else stays purely local (e.g. cloud.* keys themselves).
@@ -244,11 +247,46 @@
   /** Apply a payload object back to electron-store, overwriting each key. */
   async function _applyToLocal(payload) {
     if (!payload || typeof payload !== 'object') return;
+    await window.api.storeSet(KEY_BACKUP, { at: Date.now(), data: await _collectLocal() });
     for (const k of SYNCED_KEYS) {
       if (Object.prototype.hasOwnProperty.call(payload, k)) {
-        await window.api.storeSet(k, payload[k]);
+        await window.api.storeSet(k, payload[k], true);   // a download is not an edit
       }
     }
+  }
+
+  /**
+   * Should the cloud copy replace what's on this computer?
+   *
+   * Only when someone changed the cloud since we last synced AND that change
+   * is newer than any edit made here. Otherwise the local copy is the same or
+   * ahead, and downloading would throw away work.
+   */
+  async function _cloudWins(cloud, userId) {
+    if (!cloud?.data || !Object.keys(cloud.data).length) return false;
+    const owner = await window.api.storeGet(KEY_USER, null);
+    if (owner && owner !== userId) return true;           // another account's data is here
+    const at = new Date(cloud.updated_at || 0).getTime();
+    const synced = await window.api.storeGet(KEY_LAST, 0);
+    const edited = await window.api.storeGet(KEY_EDITED, 0);
+    return at > synced && at > edited;
+  }
+
+  /** Bring this computer and the cloud into line, in whichever direction. */
+  async function _reconcile({ onlyIfNeeded = false } = {}) {
+    const sess = await getSession();
+    if (!sess) throw new Error('Not signed in');
+    const cloud = await pull();
+    if (await _cloudWins(cloud, sess.user.id)) {
+      await _applyToLocal(cloud.data);
+      await window.api.storeSet(KEY_LAST, new Date(cloud.updated_at || Date.now()).getTime());
+      await window.api.storeSet(KEY_EDITED, 0);
+      await window.api.storeSet(KEY_USER, sess.user.id);
+      return { direction: 'pulled', changed: true, at: cloud.updated_at };
+    }
+    if (onlyIfNeeded && !(await window.api.storeGet(KEY_EDITED, 0))) return { direction: 'none', changed: false };
+    await push();
+    return { direction: 'pushed', changed: true, at: new Date().toISOString() };
   }
 
   /** Pull the user's row from cloud → returns { data, updated_at } or null. */
@@ -280,6 +318,7 @@
     const sess = await getSession();
     if (!sess) throw new Error('Not signed in');
     const { url, anonKey } = await getCredentials();
+    const startedAt = Date.now();
     const data = await _collectLocal();
     const row = {
       user_id: sess.user.id,
@@ -302,46 +341,22 @@
       throw new Error(`Push failed: ${r.status} ${text.slice(0, 200)}`);
     }
     await window.api.storeSet(KEY_LAST, Date.now());
+    await window.api.storeSet(KEY_USER, sess.user.id);
+    // An edit made while the upload was running still has to go up.
+    if (await window.api.storeGet(KEY_EDITED, 0) <= startedAt) await window.api.storeSet(KEY_EDITED, 0);
     return true;
   }
 
-  /**
-   * Manual "Sync Now" — last-write-wins by timestamp:
-   *   - Pull cloud row.
-   *   - If cloud has data and is newer than local last-sync → replace local.
-   *   - Else → push local to cloud.
-   */
-  async function syncNow() {
-    const sess = await getSession();
-    if (!sess) throw new Error('Not signed in');
-    const cloud = await pull();
-    const localLast = await window.api.storeGet(KEY_LAST, 0);
-    if (cloud && cloud.updated_at) {
-      const cloudMs = new Date(cloud.updated_at).getTime();
-      if (cloudMs > localLast) {
-        await _applyToLocal(cloud.data || {});
-        await window.api.storeSet(KEY_LAST, cloudMs);
-        return { direction: 'pulled', changed: true, at: cloud.updated_at };
-      }
-    }
-    await push();
-    return { direction: 'pushed', changed: true, at: new Date().toISOString() };
-  }
+  /** Manual "Sync now". The newest change wins, wherever it was made. */
+  const syncNow = () => _reconcile();
 
   /**
-   * Called automatically right after a successful login. If the cloud has
-   * data, we pull it (likely a different device); if not, we push the
-   * current local data so the user's first-device state lands in the cloud.
+   * Right after sign-in. Same rule as Sync now. This used to download the
+   * cloud copy unconditionally, which erased anything edited since the last
+   * upload. If the cloud can't be read, touch nothing: try again later.
    */
   async function autoSyncOnLogin() {
-    const cloud = await pull().catch(() => null);
-    if (cloud && cloud.data && Object.keys(cloud.data).length > 0) {
-      await _applyToLocal(cloud.data);
-      await window.api.storeSet(KEY_LAST, new Date(cloud.updated_at || Date.now()).getTime());
-      return { direction: 'pulled' };
-    }
-    await push();
-    return { direction: 'pushed' };
+    return _reconcile();
   }
 
   /* ============================================================
@@ -350,9 +365,11 @@
      Three triggers keep the cloud copy fresh without manual buttons:
 
        1. Debounced push after a local write
-          Any write to a SYNCED_KEYS path (portfolio, watchlist,
+          Any edit to a SYNCED_KEYS path (portfolio, watchlist,
           alerts, etc) schedules a push 5 seconds after the LAST
           write — so a burst of edits batches into a single push.
+          The edit time is saved too, so if the app closes before
+          the push, the next sign-in knows this copy is newer.
 
        2. Periodic background pull (every 5 minutes)
           Picks up changes made on another device. Last-write-wins
@@ -362,6 +379,14 @@
           Best-effort push of any pending debounced write so the
           latest state always lands in the cloud.
      ============================================================ */
+
+  /** Note a local edit, and upload it shortly if we're signed in. */
+  async function _onEdit(key) {
+    if (!SYNCED_KEYS.includes(key)) return;
+    await window.api.storeSet(KEY_EDITED, Date.now());
+    schedulePush('edit:' + key);
+  }
+  window.api?.onStoreChange?.(_onEdit);
 
   let _autoSyncStarted = false;
   let _pushTimer = null;
@@ -399,23 +424,14 @@
     if (_autoSyncStarted) return;
     _autoSyncStarted = true;
 
-    // Periodic pull — pulls remote changes every 5 minutes. If newer
-    // than local, applies to local store. If older, no-op.
+    // Every 5 minutes: pick up changes from other devices, or retry an upload
+    // that failed earlier.
     setInterval(async () => {
       try {
         const sess = await getSession();
         if (!sess) return;
-        const cloud = await pull();
-        const localLast = await window.api.storeGet(KEY_LAST, 0);
-        if (cloud && cloud.updated_at) {
-          const cloudMs = new Date(cloud.updated_at).getTime();
-          if (cloudMs > localLast) {
-            await _applyToLocal(cloud.data || {});
-            await window.api.storeSet(KEY_LAST, cloudMs);
-            window.dispatchEvent(new CustomEvent('cloud:synced', { detail: { reason: 'periodic-pull', at: Date.now() } }));
-            console.log('[autoSync] pulled newer cloud state');
-          }
-        }
+        const res = await _reconcile({ onlyIfNeeded: true });
+        if (res.changed) window.dispatchEvent(new CustomEvent('cloud:synced', { detail: { reason: res.direction, at: Date.now() } }));
       } catch (e) {
         console.warn('[autoSync] periodic pull failed:', e?.message);
       }
@@ -429,48 +445,11 @@
       if (_pushTimer) {
         clearTimeout(_pushTimer);
         _pushTimer = null;
-        try { push(); } catch {}
+        push().catch(() => {});
       }
     });
 
     console.log('[autoSync] started — write debounce + 5min periodic pull');
-  }
-
-  /**
-   * Wrap window.api.storeSet so every write that touches a SYNCED_KEYS
-   * path triggers a debounced push. Patches the raw IPC bridge so all
-   * call paths (regionStoreSet, direct storeSet, etc) get covered.
-   */
-  /**
-   * Wrap window.api.storeSet so synced-key writes trigger a debounced
-   * cloud push. Caveat: contextBridge freezes `window.api`, so we can't
-   * reassign its properties. Instead we expose `window.cloudStore` —
-   * the wrapped pair — and let callers opt in. The existing code paths
-   * (regionStoreSet, etc.) still use `window.api.storeSet` directly,
-   * which means the debounced push won't fire from those — periodic
-   * pull + on-close flush still keep cloud sync working, just at a
-   * 5-minute granularity instead of 5 seconds. Trade-off accepted in
-   * exchange for the app actually booting.
-   */
-  function installStoreSetHook() {
-    if (window.cloudStore) return;
-    if (!window.api || typeof window.api.storeSet !== 'function') return;
-    const origSet = window.api.storeSet.bind(window.api);
-    const origDelete = (typeof window.api.storeDelete === 'function')
-      ? window.api.storeDelete.bind(window.api) : null;
-    window.cloudStore = {
-      set: async (key, value) => {
-        const result = await origSet(key, value);
-        if (SYNCED_KEYS.includes(key)) schedulePush('set:' + key);
-        return result;
-      },
-      del: async (key) => {
-        if (!origDelete) return;
-        const result = await origDelete(key);
-        if (SYNCED_KEYS.includes(key)) schedulePush('delete:' + key);
-        return result;
-      },
-    };
   }
 
   // ---------- Public surface ----------
@@ -478,9 +457,7 @@
     getCredentials, setCredentials, isConfigured,
     signUp, signIn, signOut, getSession, getUserEmail, resetPassword,
     pull, push, syncNow, autoSyncOnLogin,
-    startAutoSync, schedulePush, installStoreSetHook,
+    startAutoSync, schedulePush,
     SYNCED_KEYS,
   };
-
-  installStoreSetHook();
 })();

@@ -27,7 +27,7 @@
             </select>
           </div>
         </div>
-        <div style="margin-top:12px"><button class="btn" id="o-run">Run optimizer</button></div>
+        <div style="margin-top:16px"><button class="btn" id="o-run">Run optimizer</button></div>
       </section>
       <section id="o-results"></section>
     `;
@@ -35,7 +35,7 @@
     await run();
   }
 
-  let _years = 5;   // price history the frontier is estimated from
+  const TF = () => window.Timeframe;
 
   async function run() {
     const tickers = (document.getElementById('o-tickers').value || '')
@@ -44,12 +44,15 @@
     const n = parseInt(document.getElementById('o-n').value) || 4000;
     const root = document.getElementById('o-results');
     if (tickers.length < 2) { root.innerHTML = '<div class="empty">Enter at least 2 tickers.</div>'; return; }
-    root.innerHTML = `<div class="loading"><span class="spinner"></span> Pulling ${_years}y of daily data for ${tickers.length} tickers…</div>`;
+    root.innerHTML = `<div class="loading"><span class="spinner"></span> Loading daily prices for ${tickers.length} tickers…</div>`;
 
     // Fetch historical for each ticker in parallel
-    const series = await Promise.all(tickers.map(t => window.dataLayer.getHistorical(t, { years: _years }).then(rows => [t, Analytics.closes(rows)])));
-    const valid = series.filter(([, closes]) => closes.length > 200);
-    if (valid.length < 2) { root.innerHTML = '<div class="empty">Not enough historical data for these tickers.</div>'; return; }
+    const tf = TF().current('frontier', TF().WINDOWS, '5Y');
+    const from = TF().start(tf);
+    const series = await Promise.all(tickers.map(t => window.dataLayer.getHistorical(t, { years: 5 })
+      .then(rows => [t, Analytics.closes((rows || []).filter(r => new Date(r.date).getTime() >= from))])));
+    const valid = series.filter(([, closes]) => closes.length >= 10);
+    if (valid.length < 2) { root.innerHTML = `<div class="section-head"><span></span>${TF().html('frontier', TF().WINDOWS, '5Y')}</div><div class="empty">Not enough price history for these tickers in this window. Try a longer one.</div>`; TF().bind(root, 'frontier', run); return; }
 
     // Align by index length (truncate to min)
     const minLen = Math.min(...valid.map(v => v[1].length));
@@ -65,18 +68,19 @@
     root.innerHTML = `
       <section class="card" style="margin-bottom:16px">
         <div class="section-head"><div><h2><span data-glossary="efficientfrontier">Efficient Frontier</span></h2><div class="sub">${n.toLocaleString()} random long-only portfolios · risk-free ${fmt.pct(rf)} · powered by <span data-glossary="mpt">Modern Portfolio Theory</span></div></div>
-          <div class="tf-chips" title="How much price history to learn from">${[1, 2, 3, 5].map((y) => `<button class="tf-chip ${y === _years ? 'active' : ''}" data-oyears="${y}">${y}Y</button>`).join('')}</div>
+          ${TF().html('frontier', TF().WINDOWS, '5Y', 'How much price history to learn from')}
         </div>
-        <div class="chart-wrap" style="height:420px"><canvas id="o-chart"></canvas></div>
+        ${minLen < 200 ? '<div class="aq-hint" style="margin-bottom:16px;color:var(--amber)">Under a year of prices says little about the future. Use this window to see recent behaviour, not to choose weights.</div>' : ''}
+        <div class="chart-wrap" style="height:416px"><canvas id="o-chart"></canvas></div>
       </section>
       <section class="grid g-2" style="gap:16px">
         <div class="card">
           <h2>Maximum <span data-glossary="sharpe">Sharpe</span> portfolio</h2>
-          <div class="grid g-2" style="margin-bottom:10px">
+          <div class="grid g-2" style="margin-bottom:8px">
             <div class="stat"><div class="k">Expected return</div><div class="v">${fmt.pct(frontier.maxSharpe.r)}</div></div>
             <div class="stat"><div class="k"><span data-glossary="volatility">Volatility</span></div><div class="v">${fmt.pct(frontier.maxSharpe.s)}</div></div>
             <div class="stat"><div class="k"><span data-glossary="sharpe">Sharpe ratio</span></div><div class="v">${fmt.num(frontier.maxSharpe.sh, 2)}</div></div>
-            <div class="stat"><div class="k">Tickers</div><div class="v" style="font-size:14px">${aligned.length}</div></div>
+            <div class="stat"><div class="k">Tickers</div><div class="v" style="font-size:var(--fs-2);line-height:var(--lh-2)">${aligned.length}</div></div>
           </div>
           <table><thead><tr><th>Ticker</th><th>Weight</th><th></th></tr></thead><tbody>
             ${aligned.map(([t], i) => {
@@ -91,11 +95,11 @@
         </div>
         <div class="card">
           <h2>Minimum <span data-glossary="volatility">Variance</span> portfolio</h2>
-          <div class="grid g-2" style="margin-bottom:10px">
+          <div class="grid g-2" style="margin-bottom:8px">
             <div class="stat"><div class="k">Expected return</div><div class="v">${fmt.pct(frontier.minVariance.r)}</div></div>
             <div class="stat"><div class="k"><span data-glossary="volatility">Volatility</span></div><div class="v">${fmt.pct(frontier.minVariance.s)}</div></div>
             <div class="stat"><div class="k"><span data-glossary="sharpe">Sharpe ratio</span></div><div class="v">${fmt.num(frontier.minVariance.sh, 2)}</div></div>
-            <div class="stat"><div class="k">Tickers</div><div class="v" style="font-size:14px">${aligned.length}</div></div>
+            <div class="stat"><div class="k">Tickers</div><div class="v" style="font-size:var(--fs-2);line-height:var(--lh-2)">${aligned.length}</div></div>
           </div>
           <table><thead><tr><th>Ticker</th><th>Weight</th><th></th></tr></thead><tbody>
             ${aligned.map(([t], i) => {
@@ -111,7 +115,7 @@
       </section>
     `;
 
-    root.querySelectorAll('[data-oyears]').forEach((b) => b.addEventListener('click', () => { _years = Number(b.dataset.oyears); run(); }));
+    TF().bind(root, 'frontier', run);
 
     // Scatter with points colored by Sharpe
     const points = frontier.points.map(p => ({ x: p.s, y: p.r, sh: p.sh }));

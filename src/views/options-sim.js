@@ -239,11 +239,11 @@
       window.UI.regionStoreGet('portfolio', []), window.UI.regionStoreGet('watchlist', [])]);
     const quick = [...new Set([...(pf || []), ...(wl || [])].map((x) => x.ticker || x.symbol).filter(Boolean))].slice(0, 14);
     root.innerHTML = `
-      <section class="card" style="margin:18px 0 16px">
+      <section class="card" style="margin:16px 0 16px">
         <div class="section-head">
           <div><h2>Options chain</h2><div class="sub">Type a ticker, or pick one you hold or watch.</div></div>
           <form id="oc-form" style="display:flex;gap:8px">
-            <input id="oc-ticker" type="text" value="${esc(_ticker)}" placeholder="AAPL" aria-label="Ticker" style="width:130px;padding:8px 10px" />
+            <input id="oc-ticker" type="text" value="${esc(_ticker)}" placeholder="AAPL" aria-label="Ticker" style="width:130px;padding:8px 8px" />
             <button class="btn">Show options</button>
           </form>
         </div>
@@ -337,7 +337,7 @@
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap;gap:8px">
-          <span class="sub" id="os-ai-hint" style="font-size:12px">We'll use ${(window.api?.aiSuggestStrategy ? 'your configured AI provider' : 'rule-based logic')} to pick a strategy.</span>
+          <span class="sub" id="os-ai-hint" style="font-size:var(--fs-1);line-height:var(--lh-1)">We'll use ${(window.api?.aiSuggestStrategy ? 'your configured AI provider' : 'rule-based logic')} to pick a strategy.</span>
           <button class="btn" id="os-ai-suggest">Suggest a strategy for me ✨</button>
         </div>
 
@@ -352,7 +352,7 @@
           </div>
           <div class="os-ai-result-body" id="os-ai-reasoning">—</div>
           <div class="os-ai-result-warnings" id="os-ai-warnings"></div>
-          <div class="sub" style="font-size:11px;margin-top:10px">The strategy has been loaded into the simulator below — tweak strikes, premiums, or contracts to taste.</div>
+          <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:8px">The strategy has been loaded into the simulator below — tweak strikes, premiums, or contracts to taste.</div>
         </div>
       </section>
 
@@ -380,12 +380,12 @@
             <div class="sub">Pick the underlying, then tweak strikes / premiums / contracts on each leg.</div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <label class="sub" style="font-size:11px">Ticker</label>
-            <input id="os-ticker" type="text" placeholder="AAPL" style="width:140px;padding:8px 10px" />
+            <label class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">Ticker</label>
+            <input id="os-ticker" type="text" placeholder="AAPL" style="width:140px;padding:8px 8px" />
             <button class="btn ghost" id="os-load">Load spot price</button>
             <span class="sub" id="os-spot-display">Spot: —</span>
-            <label class="sub" style="font-size:11px;margin-left:10px">Expiry</label>
-            <select id="os-expiry" style="width:190px;padding:8px 10px"></select>
+            <label class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-left:8px">Expiry</label>
+            <select id="os-expiry" style="width:190px;padding:8px 8px"></select>
           </div>
         </div>
         <div id="os-legs-wrap" style="overflow-x:auto">
@@ -399,7 +399,7 @@
             <tbody id="os-legs-body"></tbody>
           </table>
         </div>
-        <div style="margin-top:12px;display:flex;gap:8px">
+        <div style="margin-top:16px;display:flex;gap:8px">
           <button class="btn ghost" id="os-add-leg">+ Add leg</button>
           <button class="btn ghost" id="os-add-stock">+ Add 100 shares</button>
         </div>
@@ -408,17 +408,19 @@
       <section class="card" style="margin-bottom:16px">
         <div class="section-head">
           <div>
-            <h2>3. Payoff at expiry</h2>
-            <div class="sub" id="os-payoff-sub">Sweeping the underlying price from 50% below spot to 50% above. Dashed line = current spot. Green area = profit zones.</div>
+            <h2>3. Profit and loss</h2>
+            <div class="sub" id="os-payoff-sub"></div>
           </div>
-          <div class="os-be-pills" id="os-be-pills"></div>
+          <div id="os-when"></div>
         </div>
-        <div class="chart-wrap" style="height:380px"><canvas id="os-chart"></canvas></div>
+        <div class="os-be-pills" id="os-be-pills" style="margin-bottom:16px"></div>
+        <div class="chart-wrap" style="height:384px"><canvas id="os-chart"></canvas></div>
         <div class="chart-explainer">
           <svg class="ce-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
           <div class="ce-body">
-            <strong>How to read this:</strong> the curve shows your dollar P&amp;L on expiration day at every possible underlying price.
-            Where the curve crosses zero (horizontal line) = <em>break-even</em>. The top of the curve = your max profit, the bottom = your max loss.
+            <strong>How to read this:</strong> the filled curve is your profit or loss at every possible stock price on the date you pick above.
+            The dashed line is the same thing on expiry day. Where a curve crosses zero is your <em>break-even</em>. Before expiry an option still holds
+            time value, so the two differ. Dates before expiry assume volatility stays where it is now.
             For real-world use, add commissions/fees (typically $0.65/contract on US brokers).
           </div>
         </div>
@@ -436,7 +438,7 @@
           </div>
           <button class="btn" id="os-execute" disabled>Execute in paper account</button>
         </div>
-        <div class="sub" id="os-execute-msg" style="font-size:12.5px;min-height:18px"></div>
+        <div class="sub" id="os-execute-msg" style="font-size:var(--fs-1);line-height:var(--lh-1);min-height:18px"></div>
       </section>
     `;
   }
@@ -660,7 +662,7 @@
   async function syncToChain(wanted) {
     const E = window.OptionsEngine, run = ++_syncRun, ticker = _ticker;
     const nearest = (days, d) => days.reduce((b, x) => (Math.abs(Date.parse(x) - Date.parse(d)) < Math.abs(Date.parse(b) - Date.parse(d)) ? x : b), days[0]);
-    const base = await E.loadChain(ticker).catch(() => null);
+    const base = await E.loadChain(ticker);
     if (run !== _syncRun) return;
     _chains = new Map();
     const today = E.dayOf(Date.now());
@@ -670,7 +672,7 @@
     _expiry = nearest(days, wanted || defaultExpiry());
     for (const l of _legs) if (l.expiry) l.expiry = nearest(days, l.expiry);
     const need = [...new Set([_expiry, ..._legs.filter((l) => l.kind !== 'stock').map(legExpiry)])];
-    const loaded = await Promise.all(need.map((d) => E.loadChain(ticker, d).catch(() => null)));
+    const loaded = await Promise.all(need.map((d) => E.loadChain(ticker, d)));
     if (run !== _syncRun) return;
     need.forEach((d, i) => { if (loaded[i]) _chains.set(d, loaded[i]); });
 
@@ -728,7 +730,7 @@
 
     const d = window.UIDialog.open({
       id: 'os-exec-modal', width: 620, eyebrow: 'Paper account, virtual money', title: `Open ${_ticker} ${name}`,
-      body: `<div style="overflow-x:auto;margin-bottom:14px"><table>
+      body: `<div style="overflow-x:auto;margin-bottom:16px"><table>
           <thead><tr><th>Side</th><th>Leg</th><th>Expiry</th><th>Qty</th><th>Price</th></tr></thead>
           <tbody>${legs.map((l) => `<tr>
             <td><span class="pill ${l.side === 'short' ? 'red' : 'green'}">${l.side === 'short' ? 'SELL' : 'BUY'}</span></td>
@@ -741,7 +743,7 @@
           ${oneExpiry ? row('Most you can make', a.maxProfit === Infinity ? 'Unlimited' : usd(a.maxProfit, 0), 'pos')
             + row('Most you can lose', a.maxLoss === -Infinity ? 'Unlimited' : usd(Math.abs(Math.min(0, a.maxLoss)), 0), 'neg') : ''}
         </div>
-        <label for="os-exec-note" style="margin-top:14px;display:block">Note (optional)</label>
+        <label for="os-exec-note" style="margin-top:16px;display:block">Note (optional)</label>
         <textarea id="os-exec-note" class="ui-note" rows="2" placeholder="Why this trade?"></textarea>
         <div class="aq-hint">Filled at the prices shown, with no commission. Real fills will differ.</div>
         <div class="ui-err" id="os-exec-err"></div>`,
@@ -854,6 +856,45 @@
     syncExecuteButton();
   }
 
+  // ---------- Payoff timeframe ----------
+  let _when = 'Expiry';
+
+  /** Dates to choose from: today, expiry, and evenly spaced stops between. */
+  function payoffDates(legs) {
+    const E = window.OptionsEngine, now = Date.now();
+    const days = legs.map((l) => l.day).filter(Boolean).sort();
+    const end = days.length ? Date.parse(days[0] + 'T20:30:00Z') : now;
+    const name = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const mid = end - now > 4 * 86_400_000
+      ? [0.25, 0.5, 0.75].map((f) => now + f * (end - now)).map((ms) => ({ key: name(ms), label: name(ms), ms })) : [];
+    return [{ key: 'Today', label: 'today', ms: now }, ...mid, { key: 'Expiry', label: E.fmtDay(end), ms: end }];
+  }
+
+  function drawWhen(when, pick) {
+    const slot = document.getElementById('os-when');
+    if (!slot) return;
+    _when = pick.key;
+    window.Timeframe.mark(slot, 'payoff', pick.key);
+    slot.innerHTML = window.Timeframe.html('payoff', when.map((w) => w.key), pick.key, 'Date to value the trade on');
+    window.Timeframe.bind(slot, 'payoff', (key) => { _when = key; renderPayoff(); });
+  }
+
+  /** A leg's volatility: its live quote, else whatever its premium implies. */
+  function legVol(leg, spot) {
+    const E = window.OptionsEngine, chain = _chains.get(legExpiry(leg));
+    return E.contractIV(legContract(leg), leg.type, chain?.spot, legExpiry(leg))?.iv
+      || E.impliedVol(leg.type, Number(leg.premium), spot, Number(leg.strike), E.yearsTo(legExpiry(leg))) || 0.3;
+  }
+
+  function drawGreeks(g, pick) {
+    const el = document.getElementById('os-payoff-sub');
+    if (!el) return;
+    const usd = (v) => (v < 0 ? '-' : '+') + window.fmt.usd(Math.abs(v), 2).replace(/^-/, '');
+    el.innerHTML = `On ${pick.label} at today's price: <span title="Delta: what you make if the stock rises 1">${usd(g.delta)} per $1 rise</span>
+      · <span title="Theta: what one more day costs or earns you">${usd(g.theta)} per day</span>
+      · <span title="Vega: what you make if implied volatility rises 1 point">${usd(g.vega)} per +1% IV</span>`;
+  }
+
   function renderPayoff() {
     const canvas = document.getElementById('os-chart');
     if (!canvas || typeof Chart === 'undefined') return;
@@ -861,13 +902,19 @@
     const spot = _spot || 100;
     const lo = spot * 0.5, hi = spot * 1.5;
     const N = 200;
-    const xs = [], ys = [];
-    for (let i = 0; i <= N; i++) {
-      const S = lo + (i / N) * (hi - lo);
-      xs.push(S);
-      ys.push(window.OptionsEngine.payoffAt(_legs, S));
-    }
-    const { maxProfit, maxLoss, breakevens } = window.OptionsEngine.analyze(_legs);
+    const E = window.OptionsEngine;
+    const xs = Array.from({ length: N + 1 }, (_, i) => lo + (i / N) * (hi - lo));
+    const legs = _legs.map((l) => (l.kind === 'stock' ? l : { ...l, day: legExpiry(l), iv: legVol(l, spot) }));
+    const when = payoffDates(legs);
+    const pick = when.find((w) => w.key === _when) || when[when.length - 1];
+    drawWhen(when, pick);
+    // On expiry day use the exact payoff; with mixed expiries later legs still
+    // hold time value, so those always go through the pricing model.
+    const oneDay = new Set(legs.filter((l) => l.day).map((l) => l.day)).size <= 1;
+    const atExpiry = xs.map((S) => (oneDay ? E.payoffAt(legs, S) : E.valueOn(legs, S, when[when.length - 1].ms)));
+    const ys = pick.key === 'Expiry' ? atExpiry : xs.map((S) => E.valueOn(legs, S, pick.ms));
+    const { maxProfit, maxLoss, breakevens: exact } = E.analyze(_legs);
+    const breakevens = pick.key === 'Expiry' && oneDay ? exact : E.crossings(xs, ys);
     let net = 0;
     for (const leg of _legs) {
       if (leg.kind !== 'option') continue;
@@ -890,8 +937,9 @@
     if (bePillsEl) {
       bePillsEl.innerHTML = breakevens.length
         ? breakevens.map((b) => `<span class="os-be-pill">Break-even: ${curSym}${b.toFixed(2)}</span>`).join('')
-        : '<span class="os-be-pill os-be-pill-empty">No break-even</span>';
+        : '<span class="os-be-pill os-be-pill-empty">No break-even in this price range</span>';
     }
+    drawGreeks(E.netGreeks(legs, spot, pick.ms), pick);
     // Chart
     if (canvas._chart) canvas._chart.destroy();
     const greenSeg = ys.map((y) => y >= 0 ? y : null);
@@ -903,6 +951,7 @@
         datasets: [
           { data: greenSeg, borderColor: '#00d09c', backgroundColor: 'rgba(0,208,156,0.18)', fill: { target: { value: 0 } }, tension: 0.1, pointRadius: 0, borderWidth: 2, spanGaps: false },
           { data: redSeg,   borderColor: '#ff5470', backgroundColor: 'rgba(255,84,112,0.18)', fill: { target: { value: 0 } }, tension: 0.1, pointRadius: 0, borderWidth: 2, spanGaps: false },
+          { data: pick.key === 'Expiry' ? [] : atExpiry, borderColor: '#8893ae', borderDash: [4, 4], fill: false, tension: 0, pointRadius: 0, borderWidth: 1 },
         ],
       },
       options: {
@@ -912,13 +961,13 @@
           tooltip: {
             callbacks: {
               title: (it) => `${curSym}${parseFloat(it[0].label).toFixed(2)}`,
-              label: (it) => `P&L: ${it.parsed.y >= 0 ? '+' : ''}${fmtMoney(it.parsed.y)}`,
+              label: (it) => `${it.datasetIndex === 2 ? 'At expiry' : 'P&L'}: ${it.parsed.y >= 0 ? '+' : ''}${fmtMoney(it.parsed.y)}`,
             },
           },
         },
         interaction: { intersect: false, mode: 'index' },
         scales: {
-          x: { ticks: { color: '#aab4cf', maxTicksLimit: 10 }, grid: { color: 'rgba(255,255,255,0.05)' }, title: { display: true, text: `Underlying price at expiry (spot ${curSym}${spot.toFixed(2)})`, color: '#6e7a99' } },
+          x: { ticks: { color: '#aab4cf', maxTicksLimit: 10 }, grid: { color: 'rgba(255,255,255,0.05)' }, title: { display: true, text: `Stock price on ${pick.label} (now ${curSym}${spot.toFixed(2)})`, color: '#6e7a99' } },
           y: { ticks: { color: '#aab4cf' }, grid: { color: 'rgba(255,255,255,0.05)' } },
         },
       },

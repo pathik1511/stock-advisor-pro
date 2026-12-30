@@ -203,16 +203,16 @@
   }
 
   // ---------- Bulk historical loader for sparklines ----------
-  // Fetches lightweight 1-month daily history for each symbol, caches results.
+  // Fetches closes for each symbol over the last `days`, caches per window.
   // Used by views that render many sparklines so we don't hammer Yahoo.
-  const _histCache = new Map(); // symbol -> { ts, prices }
+  const _histCache = new Map(); // 'AAPL|31' -> { ts, prices }
   async function loadSparklineHistory(symbols, opts = {}) {
     const ttlMs = opts.ttlMs || 15 * 60_000;
     const days  = opts.days  || 30;
     const need = [];
     const now = Date.now();
     for (const s of symbols) {
-      const cached = _histCache.get(s);
+      const cached = _histCache.get(`${s}|${days}`);
       if (cached && (now - cached.ts) < ttlMs) continue;
       need.push(s);
     }
@@ -222,7 +222,7 @@
       // Concurrency is bounded by main process's runBatch (6); we just await all
       const results = await Promise.all(
         need.map((s) =>
-          window.api.historical(s, { period1, period2, interval: '1d' })
+          window.api.historical(s, { period1, period2, interval: days > 800 ? '1wk' : '1d' })
             .catch(() => [])
         )
       );
@@ -231,11 +231,11 @@
         const prices = rows
           .map(r => (r.close != null && Number.isFinite(r.close)) ? r.close : null)
           .filter(p => p != null);
-        _histCache.set(need[i], { ts: now, prices });
+        if (prices.length) _histCache.set(`${need[i]}|${days}`, { ts: now, prices });   // retry misses
       }
     }
     const out = {};
-    for (const s of symbols) out[s] = (_histCache.get(s) || { prices: [] }).prices;
+    for (const s of symbols) out[s] = (_histCache.get(`${s}|${days}`) || { prices: [] }).prices;
     return out;
   }
 
@@ -284,22 +284,22 @@
       const rows = opts.rows || 3;
       let out = '<div class="sk-card">';
       out += '<div class="skeleton sk-line" style="width:30%;height:14px"></div>';
-      out += '<div class="skeleton sk-line" style="width:55%;height:28px;margin-top:10px"></div>';
+      out += '<div class="skeleton sk-line" style="width:55%;height:28px;margin-top:8px"></div>';
       for (let i = 0; i < rows; i++) {
         out += `<div class="skeleton sk-line" style="width:${85 - i * 12}%;height:11px;margin-top:${i ? 8 : 16}px;animation-delay:${i * 50}ms"></div>`;
       }
       return out + '</div>';
     }
     if (variant === 'hero') {
-      return `<div class="sk-card" style="background:linear-gradient(180deg,#0d1428,#0a0f1f);padding:28px 32px;border-radius:20px;border:1px solid rgba(255,255,255,0.08)">
+      return `<div class="sk-card" style="background:linear-gradient(180deg,#0d1428,#0a0f1f);padding:24px 32px;border-radius:16px;border:1px solid rgba(255,255,255,0.08)">
         <div class="skeleton sk-line" style="width:120px;height:11px"></div>
-        <div class="skeleton sk-line" style="width:200px;height:38px;margin-top:14px"></div>
-        <div class="skeleton sk-line" style="width:160px;height:14px;margin-top:10px"></div>
+        <div class="skeleton sk-line" style="width:200px;height:38px;margin-top:16px"></div>
+        <div class="skeleton sk-line" style="width:160px;height:14px;margin-top:8px"></div>
       </div>`;
     }
     if (variant === 'chart') {
       const h = opts.height || 320;
-      return `<div class="skeleton" style="width:100%;height:${h}px;border-radius:12px"></div>`;
+      return `<div class="skeleton" style="width:100%;height:${h}px;border-radius:16px"></div>`;
     }
     if (variant === 'news') {
       const count = opts.count || 3;
@@ -309,7 +309,7 @@
           <div class="skeleton sk-line" style="width:80px;height:18px;border-radius:999px"></div>
           <div class="skeleton sk-line" style="width:90%;height:16px;margin-top:8px"></div>
           <div class="skeleton sk-line" style="width:80%;height:11px;margin-top:8px"></div>
-          <div class="skeleton sk-line" style="width:60%;height:11px;margin-top:6px"></div>
+          <div class="skeleton sk-line" style="width:60%;height:11px;margin-top:8px"></div>
         </div>`;
       }
       return out + '</div>';

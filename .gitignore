@@ -10,6 +10,9 @@ dist.zip
 out/
 build/Output/
 
+# Test coverage report (npm run test:coverage)
+coverage/
+
 # ---------------------------------------------------------------------------
 # Python (the ml/ training pipeline)
 # ---------------------------------------------------------------------------

@@ -67,16 +67,16 @@
   function uploadZoneHtml() {
     return `
       <section class="card" style="margin-bottom:16px;text-align:center;padding:48px 24px">
-        <div style="font-size:56px;margin-bottom:12px">📊</div>
-        <h2 style="margin-bottom:6px">Upload your broker trade history</h2>
-        <p class="sub" style="max-width:520px;margin:0 auto 22px;line-height:1.6">
+        <div style="font-size:var(--fs-4);line-height:var(--lh-4);margin-bottom:16px">📊</div>
+        <h2 style="margin-bottom:8px">Upload your broker trade history</h2>
+        <p class="sub" style="max-width:520px;margin:0 auto 24px;line-height:1.6">
           Get a report showing exactly how much your bad habits (disposition effect,
           overtrading, panic selling) cost you. Export a CSV from your broker and
           drop it here.
         </p>
         <input type="file" id="sh-file" accept=".csv,.pdf" style="display:none" />
         <button class="btn" id="sh-upload">Choose CSV or PDF file</button>
-        <div class="sub" style="margin-top:14px;font-size:11.5px;max-width:520px;margin-left:auto;margin-right:auto;line-height:1.6">
+        <div class="sub" style="margin-top:16px;font-size:var(--fs-1);line-height:var(--lh-1);max-width:520px;margin-left:auto;margin-right:auto;">
           <strong>CSV formats autodetected:</strong> Schwab, Fidelity, Robinhood, Zerodha, Questrade, IBKR.<br>
           <strong>PDF statements:</strong> SoFi and other brokers — parsed <strong style="color:var(--green-2)">100% locally on your device</strong> with regex, no data leaves your computer.<br>
           <span style="color:var(--muted)">🔒 Statements never sent to any AI or cloud service. If the local parser misses trades, you'll be asked before any fallback happens.</span>
@@ -85,14 +85,14 @@
 
       <section class="card">
         <h2>How to export from SoFi (PDF)</h2>
-        <ol class="sub" style="line-height:1.7;padding-left:22px">
+        <ol class="sub" style="line-height:1.7;padding-left:24px">
           <li>Open the SoFi app → Investing → your account</li>
           <li>Tap your profile icon → <strong>Statements & documents</strong></li>
           <li>Pick <strong>Trade confirmations</strong> or <strong>Monthly statements</strong></li>
           <li>Select any statement and download the PDF</li>
           <li>Come back here and upload it — parsed locally on your device</li>
         </ol>
-        <div class="sub" style="margin-top:10px;font-size:12px;padding:12px;background:var(--green-soft);border-left:3px solid var(--green);border-radius:6px">
+        <div class="sub" style="margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1);padding:16px;background:var(--green-soft);border-left:3px solid var(--green);border-radius:8px">
           🔒 <strong>Privacy:</strong> All parsing runs in this app on your machine. Your statement text is never uploaded, sent, or shared with anyone. Trades stored locally are encrypted at rest via your OS keychain.
         </div>
       </section>
@@ -176,7 +176,7 @@
           }
           const merged = await window.ShadowAccount.importTrades(region.key, trades);
           toast(`Imported ${merged.added} new trades (${sourceLabel}). Total on file: ${merged.total}.`, 'success');
-          await render(document.getElementById('view-root'));
+          await render(root);     // this page's own element, even if you've moved on
         } catch (err) {
           console.error('[shadow] parse failed', err);
           toast('Import failed: ' + (err?.message || err), 'error');
@@ -199,7 +199,7 @@
         const result = window.ShadowAccount.parseCSV(text);
         const merged = await window.ShadowAccount.importTrades(region.key, result.trades);
         toast(`Imported ${merged.added} new trades. Total: ${merged.total}.`, 'success');
-        await render(document.getElementById('view-root'));
+        await render(root);     // this page's own element, even if you've moved on
       };
       inp.click();
     });
@@ -254,7 +254,7 @@
     const trades = await window.ShadowAccount.getTrades(region.key);
     if (!trades.length) return;
     const rtrips = window.ShadowAccount.buildRoundTrips(trades);
-    if (!rtrips.length) { box.innerHTML = '<div class="empty" style="padding:20px;border:none">No round-trips yet.</div>'; return; }
+    if (!rtrips.length) { box.innerHTML = '<div class="empty" style="padding:24px;border:none">No round-trips yet.</div>'; return; }
     const sym = region.currencySymbol;
     const sorted = rtrips.slice().sort((a, b) => b.closedAt - a.closedAt);
     const rows = sorted.map((r) => {

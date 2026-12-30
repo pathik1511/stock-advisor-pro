@@ -170,9 +170,9 @@
     const v = await window.api.storeGet(key, []);
     return Array.isArray(v) ? v : [];
   }
-  async function _setList(region, list) {
+  async function _setList(region, list, quiet = false) {
     const key = `portfolio:${region}`;
-    return window.api.storeSet(key, list);
+    return window.api.storeSet(key, list, quiet);
   }
 
   /**
@@ -225,12 +225,10 @@
         // Skip if checked in the last 24h
         if (h.dripLastCheck && Date.now() - h.dripLastCheck < DAY_MS) continue;
         const res = await checkOne(h);
-        if (res.added > 0) {
-          summaries.push({ region, ticker: h.ticker, added: res.added });
-          dirty = true;
-        }
+        dirty = true;      // even with no dividend: saves dripLastCheck
+        if (res.added > 0) summaries.push({ region, ticker: h.ticker, added: res.added });
       }
-      if (dirty) await _setList(region, list);
+      if (dirty) await _setList(region, list, true);
     }
     return summaries;
   }

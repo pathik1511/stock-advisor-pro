@@ -13,6 +13,7 @@
  *   1. Every .js file parses (node --check equivalent, via vm.Script).
  *   2. styles.css has balanced braces (an orphaned `}` silently kills the
  *      rules after it).
+ *      Also warns about font sizes / spacing outside the design system.
  *   3. Every <script src> in index.html points at a file that exists.
  *   4. No duplicate ipcMain.handle() channel registrations in main.js
  *      (Electron throws at boot on the second one).
@@ -24,7 +25,8 @@ const path = require('path');
 const vm   = require('vm');
 
 const ROOT = path.join(__dirname, '..');
-const SKIP = new Set(['node_modules', 'dist', '.git', '.venv', 'out']);
+// tests/ are ES modules, which vm.Script can't parse; Vitest reports their errors.
+const SKIP = new Set(['node_modules', 'dist', '.git', '.venv', 'out', 'tests', 'coverage']);
 
 let failures = 0;
 const fail = (msg) => { console.error('  FAIL  ' + msg); failures++; };
@@ -72,6 +74,32 @@ if (fs.existsSync(cssPath)) {
   }
   if (depth > 0) fail(`styles.css — ${depth} unclosed '{'`);
   if (!stray && depth === 0) pass('styles.css braces balanced');
+}
+
+// ---- 2b. Design rules (warn only: a stray size shouldn't stop the app) -----
+// Four font sizes, and spacing on the 8px grid (4 is the one half-step).
+console.log('\nChecking design rules...');
+{
+  const GRID = new Set([0, 1, 4, 8, 16, 24, 32, 40, 48, 64]);
+  const found = [];
+  for (const file of [cssPath, ...walk(path.join(ROOT, 'src'), '.js')]) {
+    const isCss = file.endsWith('.css');
+    fs.readFileSync(file, 'utf8').split('\n').forEach((text, i) => {
+      const chunks = isCss ? [text] : (text.match(/style="[^"]*"/g) || []);
+      for (const c of chunks) {
+        const size = /font-size:\s*[\d.]+(px|r?em)/.exec(c);
+        const bad = [...c.matchAll(/(?<![\w-])(?:padding|margin|gap)[a-z-]*:\s*([^;"}]+)/g)]
+          .flatMap((m) => (/calc|clamp|var/.test(m[1]) ? [] : m[1].match(/(?<![-\d.])\d+(?:\.\d+)?(?=px)/g) || []))
+          .filter((n) => !GRID.has(Number(n)));
+        if (size || bad.length) found.push(`${path.relative(ROOT, file)}:${i + 1}  ${size ? size[0] : 'spacing ' + bad.join(', ') + 'px'}`);
+      }
+    });
+  }
+  if (!found.length) pass('four font sizes, spacing on the 8px grid');
+  else {
+    console.log(`  warn  ${found.length} off-system value(s). Use var(--fs-1..4) and 4/8/16/24/32/40/48px:`);
+    found.slice(0, 12).forEach((f) => console.log('          ' + f));
+  }
 }
 
 // ---- 3. index.html script tags resolve ------------------------------------

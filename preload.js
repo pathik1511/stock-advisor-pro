@@ -4,6 +4,8 @@
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
+const storeListeners = [];
+
 contextBridge.exposeInMainWorld('api', {
   // Market data (Yahoo — historical / fundamentals / news)
   quote: (symbols) => ipcRenderer.invoke('yf:quote', symbols),
@@ -37,7 +39,16 @@ contextBridge.exposeInMainWorld('api', {
 
   // Persistent storage
   storeGet: (key, def) => ipcRenderer.invoke('store:get', key, def),
-  storeSet: (key, value) => ipcRenderer.invoke('store:set', key, value),
+  // `quiet` is for housekeeping the user didn't do (price marks, dividend
+  // checks): saved here, but not treated as an edit worth syncing.
+  storeSet: async (key, value, quiet = false) => {
+    const ok = await ipcRenderer.invoke('store:set', key, value);
+    if (!quiet) storeListeners.forEach((cb) => { try { cb(key); } catch { /* a listener must not break a save */ } });
+    return ok;
+  },
+  // Lets cloud sync hear about every save. (window.api is frozen by
+  // contextBridge, so the page can't wrap storeSet itself.)
+  onStoreChange: (cb) => { storeListeners.push(cb); },
   storeDelete: (key) => ipcRenderer.invoke('store:delete', key),
 
   // Files

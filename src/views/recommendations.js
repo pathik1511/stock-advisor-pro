@@ -407,13 +407,13 @@
 
   function newsItemsHtml(items, limit) {
     if (!items || !items.length) {
-      return `<div class="sub" style="font-size:12px;opacity:.7">No recent headlines.</div>`;
+      return `<div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);opacity:.7">No recent headlines.</div>`;
     }
     return items.slice(0, limit).map(n => `
       <a href="#" class="news-link" data-newsurl="${escapeHtml(n.link)}"
-         style="display:block;padding:6px 0;border-bottom:1px solid var(--border-soft);text-decoration:none;color:var(--text)">
-        <div style="font-size:12.5px;line-height:1.45;font-weight:600">${escapeHtml(n.title)}</div>
-        <div style="font-size:11px;color:var(--muted);margin-top:2px">
+         style="display:block;padding:4px 0;border-bottom:1px solid var(--border-soft);text-decoration:none;color:var(--text)">
+        <div style="font-size:var(--fs-1);line-height:var(--lh-1);font-weight:600">${escapeHtml(n.title)}</div>
+        <div style="font-size:var(--fs-1);line-height:var(--lh-1);color:var(--muted);margin-top:4px">
           ${escapeHtml(n.publisher)}${n.ts ? ' · ' + timeAgo(n.ts) : ''}
         </div>
       </a>
@@ -516,9 +516,10 @@
   // Lazy-fetch news on detail expand. Caches result on the row so a second
   // open is instant. Re-renders the detail container in place.
   async function ensureNewsLoaded(row, container) {
-    if (row.news) return; // already cached
     const slot = container.querySelector('.r-news-slot');
     if (!slot) return;
+    // Top picks have theirs fetched ahead of time, after this row was drawn
+    if (row.news) { slot.innerHTML = newsItemsHtml(row.news, 5); return; }
     slot.innerHTML = `<div class="loading"><span class="spinner"></span> Loading headlines…</div>`;
     row.news = await fetchNews(row.symbol);
     row.dataQuality.news = !!(row.news && row.news.length);
@@ -616,7 +617,7 @@
     const lbl = NN_LABEL_SHORT[neural.class] || neural.class_label || '?';
     const conf = (neural.confidence * 100).toFixed(0);
     const horizon = neuralPayload?.horizon || 'forward';
-    return `<span class="pill ${cls}" title="Neural network — confidence ${conf}%, expected ${horizon} excess return ${(neural.expected_return * 100).toFixed(1)}%" style="margin-left:6px;font-size:10.5px;font-weight:700;letter-spacing:.3px">NN&nbsp;${lbl}</span>`;
+    return `<span class="pill ${cls}" title="Neural network — confidence ${conf}%, expected ${horizon} excess return ${(neural.expected_return * 100).toFixed(1)}%" style="margin-left:8px;font-size:var(--fs-1);line-height:var(--lh-1);font-weight:700;letter-spacing:.3px">NN&nbsp;${lbl}</span>`;
   }
 
   function neuralEvidenceHtml(r) {
@@ -626,21 +627,21 @@
       const pct = (p * 100).toFixed(0);
       const isMax = i === n.class;
       return `<div style="flex:1;text-align:center">
-        <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px">${NN_LABEL_SHORT[i]}</div>
+        <div style="font-size:var(--fs-1);line-height:var(--lh-1);color:var(--muted);">${NN_LABEL_SHORT[i]}</div>
         <div class="bar" style="margin:4px 0"><span style="width:${pct}%;background:${isMax ? 'var(--accent)' : 'var(--border-soft)'}"></span></div>
-        <div style="font-size:11px;font-weight:${isMax ? '800' : '500'}">${pct}%</div>
+        <div style="font-size:var(--fs-1);line-height:var(--lh-1);font-weight:${isMax ? '800' : '500'}">${pct}%</div>
       </div>`;
     }).join('');
     const expRet = (n.expected_return * 100).toFixed(2);
     const expCls = n.expected_return >= 0 ? 'pos' : 'neg';
     return `
-      <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border-soft)">
+      <div style="margin-top:16px;padding-top:8px;border-top:1px dashed var(--border-soft)">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-          <h4 style="margin:0;font-size:12.5px">Neural model — ${escapeHtml(neuralPayload?.horizon || '')} horizon</h4>
-          <span class="sub" style="font-size:10.5px">as of ${escapeHtml(neuralPayload?.as_of || '')}</span>
+          <h4 style="margin:0;font-size:var(--fs-1);line-height:var(--lh-1)">Neural model — ${escapeHtml(neuralPayload?.horizon || '')} horizon</h4>
+          <span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">as of ${escapeHtml(neuralPayload?.as_of || '')}</span>
         </div>
         <div style="display:flex;gap:8px;align-items:flex-end">${probsRow}</div>
-        <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:12px">
+        <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1)">
           <span style="color:var(--muted)">Expected excess return vs SPY</span>
           <span class="${expCls}" style="font-weight:700">${expRet}%</span>
         </div>
@@ -653,10 +654,10 @@
   async function render(root) {
     root.innerHTML = `
       <section class="card" style="margin-bottom:16px">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
           <div>
             <h2 style="margin:0">Stock Recommendations — multi-factor engine</h2>
-            <div class="sub" style="margin-top:6px;max-width:760px;line-height:1.55">
+            <div class="sub" style="margin-top:8px;max-width:760px;line-height:1.55">
               Each stock in the selected universe is scored 0–100 on five factors: <strong>Valuation</strong> (<span data-glossary="pe">P/E</span>, <span data-glossary="peg">PEG</span>, <span data-glossary="pb">P/B</span>),
               <strong>Quality</strong> (<span data-glossary="roe">ROE</span>, margins, <span data-glossary="debtequity">debt</span>), <strong>Growth</strong> (revenue &amp; earnings YoY),
               <strong>Momentum</strong> (price vs 50/200-day <span data-glossary="sma">MA</span>, <span data-glossary="rsi">RSI</span>, 1y return) and
@@ -673,7 +674,7 @@
               scan can take 5–10 minutes.</span>
             </div>
           </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <div class="filter-row">
             <select id="r-timeframe" title="Lookback window — controls history fetched, MA windows, period-return / drawdown / volatility scoring thresholds">
               <option value="1w">1 Week</option>
               <option value="1m">1 Month</option>
@@ -708,35 +709,38 @@
             </button>
           </div>
         </div>
-        <div id="r-neural-meta" class="sub" style="margin-top:8px;font-size:11.5px;display:none"></div>
+        <div id="r-neural-meta" class="sub" style="margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1);display:none"></div>
 
         <!-- Tab switcher -->
         <div class="r-tabs" style="display:flex;gap:4px;margin-top:16px;border-bottom:1px solid var(--border-soft)">
           <button class="r-tab" data-tab="large"
-                  style="padding:10px 16px;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);font-weight:600;cursor:pointer;font-size:13px">
+                  style="padding:8px 16px;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);font-weight:600;cursor:pointer;font-size:var(--fs-2);line-height:var(--lh-2)">
             Large &amp; Mid-Cap
-            <span class="sub" style="font-size:10.5px;font-weight:400;margin-left:6px" id="r-tab-count-large"></span>
+            <span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);font-weight:400;margin-left:8px" id="r-tab-count-large"></span>
           </button>
           <button class="r-tab" data-tab="small"
-                  style="padding:10px 16px;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);font-weight:600;cursor:pointer;font-size:13px">
+                  style="padding:8px 16px;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);font-weight:600;cursor:pointer;font-size:var(--fs-2);line-height:var(--lh-2)">
             Small-Cap
-            <span class="sub" style="font-size:10.5px;font-weight:400;margin-left:6px" id="r-tab-count-small"></span>
+            <span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);font-weight:400;margin-left:8px" id="r-tab-count-small"></span>
           </button>
         </div>
 
-        <div class="sub" id="r-tab-blurb" style="margin-top:10px;font-size:12.5px"></div>
-        <div style="margin-top:10px">
+        <div class="sub" id="r-tab-blurb" style="margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1)"></div>
+        <div style="margin-top:8px">
           <div class="bar"><span id="r-progress" style="width:0%"></span></div>
-          <div class="sub" id="r-progress-label" style="margin-top:6px">Starting…</div>
+          <div class="sub" id="r-progress-label" style="margin-top:8px">Starting…</div>
         </div>
       </section>
 
-      <section id="r-picks" class="grid g-3" style="gap:14px;margin-bottom:16px"></section>
+      <div class="section-head"><h2>Top picks</h2><div class="trend-bar"><span class="sub" id="r-picks-label">1M trend</span><div id="r-picks-tf"></div></div></div>
+      <section id="r-picks" class="grid g-3" style="gap:16px;margin-bottom:16px"></section>
 
       <section class="card">
-        <h2 id="r-table-heading">Full ranking</h2>
-        <div class="sub" style="margin-bottom:10px">Click a row to expand factor breakdown, written rationale, and latest news.</div>
-        <div style="max-height:640px;overflow:auto;border:1px solid var(--border-soft);border-radius:12px">
+        <div class="section-head">
+          <div><h2 id="r-table-heading">Full ranking</h2><div class="sub">Click a row to expand factor breakdown, written rationale, and latest news.</div></div>
+          <div class="trend-bar"><span class="sub">Trend</span><div id="r-rank-tf"></div></div>
+        </div>
+        <div style="max-height:640px;overflow:auto;border:1px solid var(--border-soft);border-radius:16px">
           <table id="r-table">
             <thead>
               <tr>
@@ -747,7 +751,7 @@
                 <th>Price</th>
                 <th title="Wall Street analyst price targets: mean target with low–high range. Shows what analysts forecast for the next 12 months.">Analyst target</th>
                 <th id="r-th-perf">1Y</th>
-                <th class="sparkline-cell">30d</th>
+                <th class="sparkline-cell" id="r-th-trend">1M trend</th>
                 <th><span data-glossary="pe">P/E</span></th>
                 <th><span data-glossary="roe">ROE</span></th>
                 <th>Rev Gr</th>
@@ -759,7 +763,7 @@
             </tbody>
           </table>
         </div>
-        <div class="sub" style="margin-top:10px;font-style:italic">
+        <div class="sub" style="margin-top:8px;font-style:italic">
           Educational only. Not financial advice. Past performance does not guarantee future returns.
         </div>
       </section>
@@ -840,7 +844,7 @@
           neuralBtn.classList.add('secondary');
           if (neuralMeta) {
             neuralMeta.style.display = '';
-            neuralMeta.innerHTML = `Neural overlay: <strong>${neuralPayload.n_scored}</strong> stocks scored as of <strong>${escapeHtml(neuralPayload.as_of)}</strong> · horizon <strong>${escapeHtml(neuralPayload.horizon)}</strong> · checkpoint <code style="font-size:11px">${escapeHtml(neuralPayload.model_checkpoint || '')}</code>`;
+            neuralMeta.innerHTML = `Neural overlay: <strong>${neuralPayload.n_scored}</strong> stocks scored as of <strong>${escapeHtml(neuralPayload.as_of)}</strong> · horizon <strong>${escapeHtml(neuralPayload.horizon)}</strong> · checkpoint <code style="font-size:var(--fs-1);line-height:var(--lh-1)">${escapeHtml(neuralPayload.model_checkpoint || '')}</code>`;
           }
         } else {
           // Turn off
@@ -1093,6 +1097,9 @@
       }
     } finally {
       entry.running = false;
+      // The size or timeframe changed during the scan: start the new one,
+      // which was turned away above while this was still running.
+      if (viewAlive() && activeTab === tabAtStart && !stillActiveTf(tabAtStart, sizeAtStart, tfAtStart)) loadActiveTab();
     }
   }
 
@@ -1124,44 +1131,38 @@
       const logo = window.UI ? window.UI.tickerLogo(r.symbol, 40) : '';
       return `
         <div class="card" style="cursor:pointer;display:flex;flex-direction:column" data-picksym="${r.symbol}">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
-            <div style="display:flex;gap:12px;align-items:flex-start;min-width:0">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+            <div style="display:flex;gap:16px;align-items:flex-start;min-width:0">
               ${logo}
               <div style="min-width:0">
-                <div style="font-weight:800;font-size:17px;letter-spacing:-0.01em">${r.symbol}</div>
-                <div class="sub" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px">${escapeHtml(r.name || '')}</div>
-                <div class="sub" style="margin-top:2px;opacity:.75">${escapeHtml(r.sector || '')}</div>
+                <div style="font-weight:700;font-size:var(--fs-3);line-height:var(--lh-3);letter-spacing:-0.01em">${r.symbol}</div>
+                <div class="sub" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px">${escapeHtml(r.name || '')}</div>
+                <div class="sub" style="margin-top:4px;opacity:.75">${escapeHtml(r.sector || '')}</div>
               </div>
             </div>
             <span class="pill ${r.rec.cls}">${r.rec.text}</span>${neuralMode ? neuralPillHtml(r.neural) : ''}
           </div>
-          <div style="display:flex;gap:14px;align-items:baseline;margin-top:14px">
-            <div style="font-size:24px;font-weight:800">${q.regularMarketPrice != null ? fmt.usd(q.regularMarketPrice, 2) : '—'}</div>
+          <div style="display:flex;gap:16px;align-items:baseline;margin-top:16px">
+            <div style="font-size:var(--fs-3);line-height:var(--lh-3);font-weight:700">${q.regularMarketPrice != null ? fmt.usd(q.regularMarketPrice, 2) : '—'}</div>
             <div class="${chg >= 0 ? 'pos' : 'neg'}">${chg != null ? (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%' : ''}</div>
-            <div style="margin-left:auto;font-size:26px;font-weight:800;background:linear-gradient(135deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent">${r.score}</div>
+            <div style="margin-left:auto;font-size:var(--fs-3);line-height:var(--lh-3);font-weight:700">${r.score}</div>
           </div>
           <div data-pick-spark="${r.symbol}" style="margin-top:8px;height:36px"></div>
-          ${r.strengths.length ? `<ul style="margin:12px 0 0;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.55">
+          ${r.strengths.length ? `<ul style="margin:16px 0 0;padding-left:16px;color:var(--muted);font-size:var(--fs-1);line-height:var(--lh-1);">
             ${r.strengths.slice(0, 2).map(s => `<li>${escapeHtml(s)}</li>`).join('')}
           </ul>` : ''}
-          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-soft)">
-            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Latest news</div>
+          <div style="margin-top:16px;padding-top:8px;border-top:1px solid var(--border-soft)">
+            <div style="font-size:var(--fs-1);line-height:var(--lh-1);color:var(--muted);font-weight:600;margin-bottom:4px">Latest news</div>
             ${newsItemsHtml(r.news, 2)}
           </div>
         </div>
       `;
     }).join('');
 
-    // Async-load sparklines for top picks
-    if (window.UI?.loadSparklineHistory) {
-      const tickers = top.map(t => t.symbol);
-      window.UI.loadSparklineHistory(tickers, { days: 30 }).then((histBy) => {
-        for (const t of tickers) {
-          const cell = host.querySelector(`[data-pick-spark="${t}"]`);
-          if (cell) cell.innerHTML = window.UI.sparkline(histBy[t] || [], { width: 240, height: 36 });
-        }
-      }).catch(() => {});
-    }
+    window.Timeframe.trend({
+      id: 'pick-trend', attr: 'data-pick-spark', tickers: top.map((t) => t.symbol), cells: host,
+      slot: $('r-picks-tf'), header: $('r-picks-label'), size: { width: 240, height: 36 },
+    });
     host.querySelectorAll('[data-picksym]').forEach(el => {
       el.addEventListener('click', (e) => {
         // Don't navigate if the click was on a news link — that opens external
@@ -1248,23 +1249,17 @@
           <td>${sharpeDisp}</td>
         </tr>
         <tr class="r-detail" id="r-det-${r.symbol}" style="display:none">
-          <td colspan="12" style="background:rgba(255,255,255,.015);padding:16px 20px">
+          <td colspan="12" style="background:var(--glass-2);padding:16px 24px">
             ${renderDetail(r)}
           </td>
         </tr>
       `;
     }).join('');
 
-    // Async-load sparklines for visible rows
-    if (window.UI?.loadSparklineHistory) {
-      const tickers = rows.map(r => r.symbol);
-      window.UI.loadSparklineHistory(tickers, { days: 30 }).then((histBy) => {
-        for (const t of tickers) {
-          const cell = body.querySelector(`[data-rspark="${t}"]`);
-          if (cell) cell.innerHTML = window.UI.sparkline(histBy[t] || []);
-        }
-      }).catch(() => {});
-    }
+    window.Timeframe.trend({
+      id: 'rank-trend', attr: 'data-rspark', tickers: rows.map((r) => r.symbol), cells: body,
+      slot: $('r-rank-tf'), header: $('r-th-trend'),
+    });
     body.querySelectorAll('.r-row').forEach(rowEl => {
       rowEl.addEventListener('click', () => {
         const sym = rowEl.dataset.sym;
@@ -1276,7 +1271,7 @@
         if (willOpen) {
           const cached = TABS[activeTab].cache.get(cacheKey(universeSize, timeframe)) || [];
           const rowData = cached.find(r => r.symbol === sym);
-          if (rowData && !rowData.news) ensureNewsLoaded(rowData, d);
+          if (rowData) ensureNewsLoaded(rowData, d);
         }
       });
     });
@@ -1288,16 +1283,16 @@
     const s = score == null ? 0 : score;
     const color = s >= 75 ? 'var(--green)' : s >= 55 ? 'var(--accent)' : s >= 40 ? 'var(--amber)' : 'var(--red)';
     return `
-      <div style="display:flex;align-items:center;gap:10px">
-        <div style="width:110px;font-size:12px;color:var(--muted)">${labelText}</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <div style="width:110px;font-size:var(--fs-1);line-height:var(--lh-1);color:var(--muted)">${labelText}</div>
         <div class="bar" style="flex:1"><span style="width:${s}%;background:${color}"></span></div>
-        <div style="width:34px;text-align:right;font-weight:700;font-size:13px">${score == null ? '—' : score}</div>
+        <div style="width:34px;text-align:right;font-weight:700;font-size:var(--fs-2);line-height:var(--lh-2)">${score == null ? '—' : score}</div>
       </div>
     `;
   }
 
   function evidenceRow(labelText, value) {
-    return `<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:12.5px">
+    return `<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:var(--fs-1);line-height:var(--lh-1)">
       <span style="color:var(--muted)">${labelText}</span>
       <span style="font-weight:600">${value}</span>
     </div>`;
@@ -1306,9 +1301,9 @@
   function renderDetail(r) {
     const v = r.valuation.inputs, q = r.quality.inputs, g = r.growth.inputs, t = r.tech || {};
     return `
-      <div class="grid g-3" style="gap:14px;align-items:start">
+      <div class="grid g-3" style="gap:16px;align-items:start">
         <div>
-          <h3 style="margin:0 0 10px;font-size:13px">Factor breakdown</h3>
+          <h3 style="margin:0 0 8px;font-size:var(--fs-2);line-height:var(--lh-2)">Factor breakdown</h3>
           <div style="display:flex;flex-direction:column;gap:8px">
             ${factorBar('Valuation',     r.valuation.score)}
             ${factorBar('Quality',       r.quality.score)}
@@ -1316,26 +1311,26 @@
             ${factorBar('Momentum',      r.momentum.score)}
             ${factorBar('Risk-adjusted', r.risk.score)}
           </div>
-          <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-soft);display:flex;justify-content:space-between">
-            <span style="color:var(--muted);font-size:12px">Composite</span>
-            <span style="font-weight:800;font-size:18px">${r.score} → ${r.rec.text}</span>
+          <div style="margin-top:16px;padding-top:8px;border-top:1px solid var(--border-soft);display:flex;justify-content:space-between">
+            <span style="color:var(--muted);font-size:var(--fs-1);line-height:var(--lh-1)">Composite</span>
+            <span style="font-weight:700;font-size:var(--fs-3);line-height:var(--lh-3)">${r.score} → ${r.rec.text}</span>
           </div>
           ${neuralEvidenceHtml(r)}
 
-          <h3 style="margin:16px 0 8px;font-size:13px">Why this rating</h3>
+          <h3 style="margin:16px 0 8px;font-size:var(--fs-2);line-height:var(--lh-2)">Why this rating</h3>
           ${r.strengths.length ? `
-            <div class="pill green" style="margin-bottom:6px">Strengths</div>
-            <ul style="margin:0 0 10px;padding-left:18px;color:var(--text);font-size:12.5px;line-height:1.6">
+            <div class="pill green" style="margin-bottom:8px">Strengths</div>
+            <ul style="margin:0 0 8px;padding-left:16px;color:var(--text);font-size:var(--fs-1);line-height:var(--lh-1);">
               ${r.strengths.map(s => `<li>${escapeHtml(s)}</li>`).join('')}
             </ul>
           ` : ''}
           ${r.risks.length ? `
-            <div class="pill red" style="margin-bottom:6px">Risks</div>
-            <ul style="margin:0 0 10px;padding-left:18px;color:var(--text);font-size:12.5px;line-height:1.6">
+            <div class="pill red" style="margin-bottom:8px">Risks</div>
+            <ul style="margin:0 0 8px;padding-left:16px;color:var(--text);font-size:var(--fs-1);line-height:var(--lh-1);">
               ${r.risks.map(s => `<li>${escapeHtml(s)}</li>`).join('')}
             </ul>
           ` : ''}
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
             <button class="btn" data-buy="${r.symbol}" data-price="${(r.quote?.regularMarketPrice ?? 0).toFixed(2)}" data-name="${escapeHtml(r.name || r.symbol)}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:14px;height:14px"><path d="M12 5v14M5 12h14"/></svg>
               Add to portfolio
@@ -1350,8 +1345,8 @@
         </div>
 
         <div>
-          <h3 style="margin:0 0 10px;font-size:13px">Key metrics — the proof</h3>
-          <div style="font-size:12.5px">
+          <h3 style="margin:0 0 8px;font-size:var(--fs-2);line-height:var(--lh-2)">Key metrics — the proof</h3>
+          <div style="font-size:var(--fs-1);line-height:var(--lh-1)">
             ${evidenceRow('Trailing <span data-glossary="pe">P/E</span>',    v.pe != null ? v.pe.toFixed(2) : '—')}
             ${evidenceRow('Forward <span data-glossary="pe">P/E</span>',     v.forwardPE != null ? v.forwardPE.toFixed(2) : '—')}
             ${evidenceRow('<span data-glossary="peg">PEG ratio</span>',       v.peg != null ? v.peg.toFixed(2) : '—')}
@@ -1363,8 +1358,8 @@
             ${evidenceRow('Revenue growth',  g.revenueGrowth != null ? (g.revenueGrowth*100).toFixed(1) + '%' : '—')}
             ${evidenceRow('Earnings growth', g.earningsGrowth != null ? (g.earningsGrowth*100).toFixed(1) + '%' : '—')}
           </div>
-          <h3 style="margin:14px 0 8px;font-size:13px">Technical snapshot — ${escapeHtml(r.tfLabel || '1 Year')}</h3>
-          <div style="font-size:12.5px">
+          <h3 style="margin:16px 0 8px;font-size:var(--fs-2);line-height:var(--lh-2)">Technical snapshot — ${escapeHtml(r.tfLabel || '1 Year')}</h3>
+          <div style="font-size:var(--fs-1);line-height:var(--lh-1)">
             ${evidenceRow((r.tfPerfLabel || '1Y') + ' return', pctSigned(t.oneYearReturn))}
             ${evidenceRow('Annualized <span data-glossary="volatility">vol</span>', t.sigma != null ? (t.sigma*100).toFixed(1) + '%' : '—')}
             ${evidenceRow('<span data-glossary="sharpe">Sharpe</span> (rf=4%)', t.sharpe != null ? t.sharpe.toFixed(2) : '—')}
@@ -1379,11 +1374,11 @@
         </div>
 
         <div>
-          <h3 style="margin:0 0 10px;font-size:13px">Latest news</h3>
+          <h3 style="margin:0 0 8px;font-size:var(--fs-2);line-height:var(--lh-2)">Latest news</h3>
           <div class="r-news-slot" style="max-height:360px;overflow:auto;padding-right:4px">
-            ${r.news ? newsItemsHtml(r.news, 5) : `<div class="sub" style="font-size:12px;opacity:.7">Headlines load on first expand…</div>`}
+            ${r.news ? newsItemsHtml(r.news, 5) : `<div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);opacity:.7">Headlines load on first expand…</div>`}
           </div>
-          <div class="sub" style="margin-top:12px;font-size:11px;line-height:1.5">
+          <div class="sub" style="margin-top:16px;font-size:var(--fs-1);line-height:var(--lh-1);">
             Data quality — quote: ${r.dataQuality.quote ? '✓' : '—'},
             fundamentals: ${r.dataQuality.fundamentals ? '✓' : '—'},
             history: ${r.dataQuality.history ? '✓' : '—'}.
@@ -1397,9 +1392,12 @@
   /* ---------------- event delegation (detail buttons + news links) ---------------- */
 
   document.addEventListener('click', (e) => {
-    const openBtn  = e.target.closest('[data-open]');
-    const watchBtn = e.target.closest('[data-watch]');
-    const alertBtn = e.target.closest('[data-alert]');
+    // Only buttons inside this view's detail rows. Other views use the same
+    // attribute names for other things (Watchlist's data-buy is a price).
+    const own = (attr) => e.target.closest(`.r-detail [${attr}]`);
+    const openBtn  = own('data-open');
+    const watchBtn = own('data-watch');
+    const alertBtn = own('data-alert');
     const newsLink = e.target.closest('.news-link');
 
     if (openBtn)  { e.stopPropagation(); window.openTicker(openBtn.dataset.open); }
@@ -1424,7 +1422,7 @@
       const price = parseFloat(alertBtn.dataset.price) || 0;
       openAlertQuickAdd(sym, price);
     }
-    const buyBtn = e.target.closest('[data-buy]');
+    const buyBtn = own('data-buy');
     if (buyBtn) {
       e.stopPropagation();
       const sym = buyBtn.dataset.buy;
@@ -1487,14 +1485,14 @@
           <input type="number" id="aq-threshold" step="0.01" min="0" value="${buyDefault}" />
           <div class="aq-hint" id="aq-hint">${currentPrice ? `${((currentPrice - parseFloat(buyDefault)) / currentPrice * 100).toFixed(1)}% below current price` : 'enter a target price'}</div>
 
-          <label style="margin-top:14px">Behavior</label>
+          <label style="margin-top:16px">Behavior</label>
           <select id="aq-mode">
             <option value="one_shot" selected>One-shot (fire once, then auto-disable)</option>
             <option value="cooldown_daily">Daily cooldown (fire at most once per day)</option>
             <option value="persistent">Persistent (every check while condition is true)</option>
           </select>
 
-          <label style="margin-top:14px">Note (optional)</label>
+          <label style="margin-top:16px">Note (optional)</label>
           <input type="text" id="aq-note" placeholder="earnings next week, support level, etc." />
         </div>
 

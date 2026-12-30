@@ -325,13 +325,19 @@
     const meta = VIEW_META[view] || { title: view, sub: '' };
     document.getElementById('view-title').textContent = meta.title;
     document.getElementById('view-sub').textContent   = meta.sub;
-    const root = document.getElementById('view-root');
+    document.querySelector('.app').scrollTop = 0;   // the shell scrolls, not the view
+    // A fresh element for every page. A slow page that finishes after you've
+    // moved on then writes to its old, detached one instead of over this one.
+    const old = document.getElementById('view-root');
+    const root = old.cloneNode(false);
+    old.replaceWith(root);
     root.innerHTML = window.UI?.skeleton
-      ? window.UI.skeleton('hero') + '<div style="height:18px"></div>' + window.UI.skeleton('chart', { height: 280 })
+      ? window.UI.skeleton('hero') + '<div style="height:16px"></div>' + window.UI.skeleton('chart', { height: 280 })
       : '<div class="loading"><span class="spinner"></span> Loading…</div>';
     const renderFn = window.VIEWS && window.VIEWS[view];
     if (typeof renderFn === 'function') {
       Promise.resolve(renderFn(root)).catch((e) => {
+        if (!root.isConnected) return;        // that page is already gone
         console.error('[navigate] render failed for "' + view + '":', e);
         root.innerHTML = `<div class="empty">Failed to render <strong>${view}</strong>.<br><small style="color:var(--muted)">${(e && (e.stack || e.message)) || e}</small></div>`;
       });
@@ -473,7 +479,7 @@
         const meta = [m.sector, m.exchange].filter(Boolean).join(' · ');
         return `<div class="search-row" data-symbol="${m.s}">
            <div><strong>${m.s}</strong> ${meta ? `<small style="color:var(--muted)">· ${meta}</small>` : ''}</div>
-           <div style="color:var(--muted);font-size:11.5px">${m.n || ''}</div>
+           <div style="color:var(--muted);font-size:var(--fs-1);line-height:var(--lh-1)">${m.n || ''}</div>
          </div>`;
       }).join('');
       box.classList.add('show');
@@ -634,7 +640,7 @@
           <label>What should we call you?</label>
           <input id="onb-name" type="text" placeholder="Your name" autocomplete="off" />
 
-          <label style="margin-top:18px">Where do you trade?</label>
+          <label style="margin-top:16px">Where do you trade?</label>
           <div class="onb-region-grid">
             <button type="button" class="onb-region active" data-region="US">
               <span class="flag">🇺🇸</span>
@@ -646,7 +652,7 @@
             </button>
           </div>
 
-          <label style="margin-top:18px">Theme</label>
+          <label style="margin-top:16px">Theme</label>
           <div class="onb-theme-grid">
             <button type="button" class="onb-theme active" data-theme="system">System</button>
             <button type="button" class="onb-theme" data-theme="dark">Dark</button>
@@ -726,15 +732,15 @@
         <div class="auth-body">
           <label>Email</label>
           <input id="auth-email" type="email" placeholder="you@example.com" autocomplete="username" />
-          <label style="margin-top:14px">Password</label>
+          <label style="margin-top:16px">Password</label>
           <input id="auth-pass" type="password" placeholder="••••••••" autocomplete="current-password" />
-          <div class="sub auth-hint" id="auth-hint" style="margin-top:8px;font-size:12px;min-height:18px"></div>
-          <label class="auth-remember" style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:12.5px;color:var(--text-2);cursor:pointer">
-            <input type="checkbox" id="auth-remember" style="width:auto;margin:0">
+          <div class="sub auth-hint" id="auth-hint" style="margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1);min-height:18px"></div>
+          <label class="auth-remember" style="display:flex;align-items:center;gap:8px;margin-top:16px;font-size:var(--fs-1);line-height:var(--lh-1);color:var(--text-2);cursor:pointer">
+            <input type="checkbox" id="auth-remember">
             <span>Remember me on this device</span>
           </label>
-          <button class="btn auth-submit" id="auth-submit" style="margin-top:14px;width:100%">Sign in</button>
-          <div class="sub" style="margin-top:14px;text-align:center;font-size:12px;color:var(--muted)">
+          <button class="btn auth-submit" id="auth-submit" style="margin-top:16px;width:100%">Sign in</button>
+          <div class="sub" style="margin-top:16px;text-align:center;font-size:var(--fs-1);line-height:var(--lh-1);color:var(--muted)">
             <a href="#" id="auth-forgot" style="color:var(--accent)">Forgot password?</a>
           </div>
         </div>
@@ -778,7 +784,7 @@
     window.api.storeGet('auth.rememberMe', false).then((v) => {
       const cb = overlay.querySelector('#auth-remember');
       if (cb) cb.checked = !!v;
-    });
+    }).catch(() => {});   // unreadable setting: leave the box unticked
 
     submitBtn.addEventListener('click', async () => {
       const email = (overlay.querySelector('#auth-email').value || '').trim();

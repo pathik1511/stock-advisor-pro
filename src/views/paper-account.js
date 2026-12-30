@@ -51,8 +51,8 @@
     }
     const live = acc.positions.filter((p) => !P.isExpired(p));
     const [quotes, marks] = await Promise.all([
-      window.dataLayer.getQuotes([...new Set(live.map((p) => p.ticker))]).catch(() => []),
-      E.fetchMarks(live).catch(() => ({}))]);
+      window.dataLayer.getQuotes([...new Set(live.map((p) => p.ticker))]),
+      E.fetchMarks(live)]);
     return P.markToMarket(key, Object.fromEntries((quotes || []).map((q) => [q.symbol, q.regularMarketPrice])), marks);
   }
 
@@ -102,7 +102,7 @@
           <div><h2>Open positions</h2><div class="sub">${updating && groups.length ? 'Updating prices…' : 'Click a position to see its legs. Prices are the middle of the bid and ask, about 15 minutes delayed.'}</div></div>
           <button class="btn ghost" data-pa="refresh">Refresh prices</button>
         </div>
-        <div style="overflow-x:auto">${groups.length ? openTable(groups) : `<div class="empty" style="border:none;padding:20px">No open positions. Use 💵 on the Chain tab, or Execute in the simulator.</div>`}</div>
+        <div style="overflow-x:auto">${groups.length ? openTable(groups) : `<div class="empty" style="border:none;padding:24px">No open positions. Use 💵 on the Chain tab, or Execute in the simulator.</div>`}</div>
       </section>
 
       <section class="card" style="margin-bottom:16px">
@@ -114,14 +114,14 @@
             <button class="btn ghost" data-pa="export">Export for AI</button>
           </div>
         </div>
-        <div style="overflow-x:auto">${trades.length ? historyTable(trades) : `<div class="empty" style="border:none;padding:20px">No closed trades yet.</div>`}</div>
+        <div style="overflow-x:auto">${trades.length ? historyTable(trades) : `<div class="empty" style="border:none;padding:24px">No closed trades yet.</div>`}</div>
       </section>
 
       <section class="card">
         <div class="section-head"><div><h2>Reset account</h2><div class="sub">Deletes every open position and all history, and starts again with fresh cash.</div></div></div>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-          <label class="sub" for="pa-starting" style="font-size:11px">Starting cash</label>
-          <input id="pa-starting" type="number" step="1000" min="1000" value="${acc.startingCash}" style="width:130px;padding:8px 10px" />
+        <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+          <label class="sub" for="pa-starting" style="font-size:var(--fs-1);line-height:var(--lh-1)">Starting cash</label>
+          <input id="pa-starting" type="number" step="1000" min="1000" value="${acc.startingCash}" style="width:130px;padding:8px 8px" />
           <button class="btn ghost" data-pa="reset">Reset account</button>
         </div>
       </section>`;
@@ -217,12 +217,12 @@
       title: `Close ${g.ticker} ${onlyLeg ? 'leg' : g.name}`,
       sub: 'Prices are filled in from the latest quote. Change them if you want a different fill.',
       body: `<div style="overflow-x:auto"><table class="os-legs-table"><thead><tr>${legs.length > 1 ? '<th></th>' : ''}<th>Leg</th><th>Opened at</th><th>Close at</th></tr></thead><tbody>
-        ${legs.map((p) => `<tr data-id="${p.id}">${legs.length > 1 ? `<td><input type="checkbox" data-f="on" checked aria-label="Close this leg" style="width:auto" /></td>` : ''}
+        ${legs.map((p) => `<tr data-id="${p.id}">${legs.length > 1 ? `<td><input type="checkbox" data-f="on" checked aria-label="Close this leg" /></td>` : ''}
           <td>${legName(p)}${P.isStock(p) ? '' : ` · ${p.contracts}×`}</td><td>${usd(p.openPrice)}</td>
           <td><input type="number" min="0" step="0.01" data-f="px" value="${Number(p.currentMark || 0).toFixed(2)}" style="width:110px" /></td></tr>`).join('')}
         </tbody></table></div>
         ${legs.some((p) => p.markSource === 'stale') ? '<div class="aq-hint" style="color:var(--amber)">No live quote for at least one leg. Check its price before closing.</div>' : ''}
-        <div class="ui-summary" id="pc-sum" style="margin-top:14px"></div><div class="ui-err" id="pc-err"></div>`,
+        <div class="ui-summary" id="pc-sum" style="margin-top:16px"></div><div class="ui-err" id="pc-err"></div>`,
       foot: `<button class="btn ghost" data-close>Cancel</button><button class="btn" id="pc-go">Close position</button>`,
     });
     const read = () => d.$$('tr[data-id]').filter((tr) => tr.querySelector('[data-f="on"]')?.checked ?? true)
@@ -262,7 +262,7 @@
       foot: `<button class="btn ghost" data-close>Cancel</button><button class="btn" id="rl-go" disabled>Roll</button>`,
     });
     const alive = () => d.el.isConnected;
-    const base = await E.loadChain(g.ticker).catch(() => null);
+    const base = await E.loadChain(g.ticker);
     if (!alive()) return;
     if (!base) { d.$('.aq-body').innerHTML = `<div class="empty" style="border:none">Couldn't load option prices for ${esc(g.ticker)}. Check your connection and try again.</div>`; return; }
 
@@ -278,7 +278,7 @@
         strike: p.strike, closePx: Number(p.currentMark || 0).toFixed(2), openPx: '', msg: '' };
     });
     const chains = new Map();
-    const getChain = async (day) => { if (!chains.has(day)) chains.set(day, await E.loadChain(g.ticker, day).catch(() => null)); return chains.get(day); };
+    const getChain = async (day) => { if (!chains.has(day)) chains.set(day, await E.loadChain(g.ticker, day)); return chains.get(day); };
     const listed = (r) => { const c = chains.get(r.day); return c ? (r.p.type === 'put' ? c.puts : c.calls).map((x) => Number(x.strike)).sort((a, b) => a - b) : []; };
 
     /** Snap the row to a listed strike and fill in its live price. */
@@ -303,18 +303,18 @@
     d.$('.aq-body').innerHTML = `
       <div class="oc-bar">
         <label>Roll to <select id="rl-all">${dayOpts(rows.find((r) => r.on)?.day)}</select></label>
-        <div style="display:flex;gap:6px"><button class="btn ghost btn-icon" data-shift="-1">Strikes down</button><button class="btn ghost btn-icon" data-shift="1">Strikes up</button></div>
+        <div style="display:flex;gap:8px"><button class="btn ghost" data-shift="-1">Strikes down</button><button class="btn ghost" data-shift="1">Strikes up</button></div>
         <div class="oc-stats"><span>${esc(g.ticker)} <strong>${base.spot ? usd(base.spot) : '—'}</strong></span></div>
       </div>
       <div style="overflow-x:auto"><table class="os-legs-table"><thead><tr><th>Roll</th><th>Current leg</th><th>Close at</th><th>New expiry</th><th>New strike</th><th>Open at</th></tr></thead><tbody id="rl-rows"></tbody></table></div>
       ${kept.length ? `<div class="aq-hint">Your ${kept.map((p) => `${p.shares} shares`).join(' and ')} stay in the position.</div>` : ''}
-      <div class="ui-summary" id="rl-sum" style="margin-top:14px"></div><div class="ui-err" id="rl-err"></div>`;
+      <div class="ui-summary" id="rl-sum" style="margin-top:16px"></div><div class="ui-err" id="rl-err"></div>`;
 
     const drawRows = () => {
       d.$('#rl-rows').innerHTML = rows.map((r, i) => {
         const off = r.on ? '' : 'disabled', ks = listed(r);
         return `<tr data-i="${i}" class="${r.on ? '' : 'rl-off'}">
-          <td><input type="checkbox" data-f="on" ${r.on ? 'checked' : ''} aria-label="Roll this leg" style="width:auto" /></td>
+          <td><input type="checkbox" data-f="on" ${r.on ? 'checked' : ''} aria-label="Roll this leg" /></td>
           <td>${legName(r.p)} · ${r.p.contracts}×${r.on && r.stale ? '<div class="aq-hint" style="color:var(--amber)">No live quote. Check the close price</div>' : ''}</td>
           <td><input type="number" min="0" step="0.01" data-f="closePx" value="${r.closePx}" ${off} style="width:86px" /></td>
           <td><select data-f="day" ${off}>${dayOpts(r.day)}</select></td>
@@ -356,7 +356,7 @@
         + (g.rolls ? line('Booked so far, including earlier rolls', gain(g.priorPL + booked), cls(g.priorPL + booked)) : '')
         + (a ? line('New legs at expiry: best / worst case', `${a.maxProfit === Infinity ? 'Unlimited' : gain(a.maxProfit, 0)} / ${a.maxLoss === -Infinity ? 'Unlimited loss' : gain(a.maxLoss, 0)}`)
               + line('New break-even', a.breakevens.length ? a.breakevens.map((b) => usd(b)).join(' and ') : '—')
-            : `<div class="sub" style="font-size:11.5px">Best and worst case aren't shown because the legs expire on different dates.</div>`);
+            : `<div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">Best and worst case aren't shown because the legs expire on different dates.</div>`);
     }
 
     const busy = async (fn) => {

@@ -5,39 +5,88 @@
   'use strict';
   window.VIEWS = window.VIEWS || {};
 
-  // Time-frame presets — each maps to lookback months + an interval the chart looks
-  // good at. "1D" gives intraday minute bars; everything else uses daily/weekly bars.
-  const TIMEFRAMES = [
-    { key: '1D',  months: 0.05, interval: '5m'  },   // ~1.5 trading days of 5-min bars
-    { key: '1W',  months: 0.25, interval: '15m' },
-    { key: '1M',  months: 1,    interval: '1d'  },
-    { key: '3M',  months: 3,    interval: '1d'  },
-    { key: '1Y',  months: 12,   interval: '1d'  },
-    { key: '5Y',  months: 60,   interval: '1wk' },
-    { key: 'ALL', months: 240,  interval: '1mo' },
-  ];
-  let activeTF = '1Y';
+  // Each window: how many days to show, the bar size that suits it, how much
+  // extra history to load, and the axis unit. The extra ("warm-up") bars are
+  // never drawn; MACD needs 34 bars and SMA-50 needs 50 before their first
+  // value, so without them a 1-month chart has blank indicators.
+  const TIMEFRAMES = {
+    '1D':  { interval: '5m',  warm: 6,    unit: 'hour' },
+    '1W':  { interval: '15m', warm: 10,   unit: 'day' },
+    '1M':  { interval: '1d',  warm: 90,   unit: 'day' },
+    '3M':  { interval: '1d',  warm: 90,   unit: 'month' },
+    '6M':  { interval: '1d',  warm: 90,   unit: 'month' },
+    'YTD': { interval: '1d',  warm: 90,   unit: 'month' },
+    '1Y':  { interval: '1d',  warm: 90,   unit: 'month' },
+    '5Y':  { interval: '1wk', warm: 420,  unit: 'year' },
+    'ALL': { interval: '1mo', warm: 0,    unit: 'year' },
+  };
+  const TF_KEYS = Object.keys(TIMEFRAMES);
+  const CHARTS = ['price', 'rsi', 'macd'];
+  const tfOf = (chart) => window.Timeframe.current('t-' + chart, TF_KEYS, '1Y');
+
+  const _series = new Map();   // 'AAPL|1Y' -> { t, promise }
+
+  /**
+   * Bars plus indicators for one window, trimmed to what should be drawn.
+   * Returns null when there aren't enough prices.
+   */
+  function loadSeries(sym, key) {
+    const id = `${sym}|${key}`, hit = _series.get(id);
+    if (hit && Date.now() - hit.t < 60_000) return hit.promise;
+    const promise = fetchSeries(sym, key);
+    _series.set(id, { t: Date.now(), promise });
+    promise.then((s) => { if (!s) _series.delete(id); });
+    return promise;
+  }
+
+  async function fetchSeries(sym, key) {
+    const tf = TIMEFRAMES[key];
+    const span = key === 'ALL' ? 20 * 365 : window.Timeframe.days(key);
+    const raw = await window.api.historical(sym, {
+      period1: new Date(Date.now() - (span + tf.warm) * 86_400_000), period2: new Date(), interval: tf.interval,
+    }).catch(() => []);
+    const ok = (v) => v != null && isFinite(v);
+    const bars = (Array.isArray(raw) ? raw : raw?.quotes || []).filter((r) => ok(r.close));
+    if (bars.length < 2) return null;
+
+    // 1D means the latest trading day, so it still works at night and on
+    // weekends. Every other window is counted back from now.
+    const time = (r) => new Date(r.date).getTime();
+    // The day is New York's, or a session would split at midnight in Asia.
+    const dayOf = (r) => new Date(r.date).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    const lastDay = key === '1D' && dayOf(bars[bars.length - 1]);
+    let from = key === 'ALL' ? 0
+      : key === '1D' ? bars.findIndex((r) => dayOf(r) === lastDay)
+      : bars.findIndex((r) => time(r) >= window.Timeframe.start(key));
+    if (from < 0 || bars.length - from < 2) from = bars.length - 2;
+
+    const closes = bars.map((r) => r.close);
+    const bb = Analytics.bollinger(closes, 20, 2);
+    const macd = Analytics.macd(closes, 12, 26, 9);
+    const cut = (a) => a.slice(from);
+    return {
+      key, unit: tf.unit, bars: cut(bars), times: cut(bars).map(time),
+      sma20: cut(Analytics.sma(closes, 20)), sma50: cut(Analytics.sma(closes, 50)), ema20: cut(Analytics.ema(closes, 20)),
+      upper: cut(bb.upper), lower: cut(bb.lower), rsi: cut(Analytics.rsi(closes, 14)),
+      macd: cut(macd.macd), signal: cut(macd.signal), hist: cut(macd.hist),
+    };
+  }
 
   async function render(root) {
     const initial = window.TECHNICALS_TARGET || 'AAPL';
     window.TECHNICALS_TARGET = null;
-    activeTF = '1Y';
-
-    const chips = TIMEFRAMES.map(t =>
-      `<button class="tf-chip ${t.key === activeTF ? 'active' : ''}" data-tf="${t.key}">${t.key}</button>`
-    ).join('');
 
     root.innerHTML = `
       <section class="card" style="margin-bottom:16px">
-        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:end;justify-content:space-between">
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;flex:1">
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:end;justify-content:space-between">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;flex:1">
             <div style="flex:1;min-width:220px;max-width:340px">
               <label>Ticker</label>
               <input id="t-ticker" type="text" value="${initial}" placeholder="e.g. AAPL, NVDA, GLD, BTC-USD" />
             </div>
-            <button class="btn" id="t-load">Load</button>
+            <button class="btn ghost" id="t-load">Load</button>
           </div>
-          <div class="tf-chips" id="t-tf">${chips}</div>
+          <div><label>All charts</label>${window.Timeframe.html('t-all', TF_KEYS, tfOf('price'), 'Timeframe for all three charts')}</div>
         </div>
       </section>
 
@@ -121,7 +170,7 @@
           <div class="target-stat">
             <div class="l">Analysts</div>
             <div class="v" id="t-target-count">—</div>
-            <div class="d sub" id="t-target-52w" style="font-size:11px"></div>
+            <div class="d sub" id="t-target-52w" style="font-size:var(--fs-1);line-height:var(--lh-1)"></div>
           </div>
         </div>
 
@@ -145,8 +194,9 @@
       </section>
 
       <section class="card" style="margin-bottom:16px">
-        <div class="section-head"><div><h2 id="t-title">—</h2><div class="sub"><span data-glossary="candlestick">Candlestick</span> + <span data-glossary="sma">SMA</span>(20) + <span data-glossary="sma">SMA</span>(50) + <span data-glossary="ema">EMA</span>(20) + <span data-glossary="bollinger">Bollinger bands</span></div></div></div>
-        <div class="chart-wrap" style="height:420px"><canvas id="t-price"></canvas></div>
+        <div class="section-head"><div><h2 id="t-title">—</h2><div class="sub"><span data-glossary="candlestick">Candlestick</span> + <span data-glossary="sma">SMA</span>(20) + <span data-glossary="sma">SMA</span>(50) + <span data-glossary="ema">EMA</span>(20) + <span data-glossary="bollinger">Bollinger bands</span></div></div>
+          ${window.Timeframe.html('t-price', TF_KEYS, '1Y', 'Price chart timeframe')}</div>
+        <div class="chart-wrap" style="height:416px"><canvas id="t-price"></canvas></div>
         <div class="chart-explainer" id="t-price-explain">
           <svg class="ce-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
           <div class="ce-body">
@@ -157,8 +207,8 @@
 
       <section class="grid g-2" style="gap:16px;margin-bottom:16px">
         <div class="card">
-          <h2><span data-glossary="rsi">RSI</span>(14)</h2>
-          <div class="chart-wrap" style="height:180px"><canvas id="t-rsi"></canvas></div>
+          <div class="chart-head"><h2><span data-glossary="rsi">RSI</span>(14)</h2>${window.Timeframe.html('t-rsi', TF_KEYS, '1Y', 'RSI timeframe')}</div>
+          <div class="chart-wrap" style="height:176px"><canvas id="t-rsi"></canvas></div>
           <div class="chart-explainer" id="t-rsi-explain">
             <svg class="ce-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
             <div class="ce-body">
@@ -167,8 +217,8 @@
           </div>
         </div>
         <div class="card">
-          <h2><span data-glossary="macd">MACD</span>(12, 26, 9)</h2>
-          <div class="chart-wrap" style="height:180px"><canvas id="t-macd"></canvas></div>
+          <div class="chart-head"><h2><span data-glossary="macd">MACD</span>(12, 26, 9)</h2>${window.Timeframe.html('t-macd', TF_KEYS, '1Y', 'MACD timeframe')}</div>
+          <div class="chart-wrap" style="height:176px"><canvas id="t-macd"></canvas></div>
           <div class="chart-explainer" id="t-macd-explain">
             <svg class="ce-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
             <div class="ce-body">
@@ -208,41 +258,53 @@
     document.getElementById('t-load').addEventListener('click', load);
     document.getElementById('t-ticker').addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
 
-    // Time-frame chip handlers
-    document.querySelectorAll('#t-tf .tf-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        activeTF = chip.dataset.tf;
-        document.querySelectorAll('#t-tf .tf-chip').forEach(c => c.classList.toggle('active', c === chip));
-        load();
-      });
-    });
+    // Each chart has its own timeframe; "All charts" sets the three together.
+    const T = window.Timeframe;
+    CHARTS.forEach((c) => T.bind(root, 't-' + c, () => {
+      const same = CHARTS.every((x) => tfOf(x) === tfOf(c));
+      T.mark(root, 't-all', same ? tfOf(c) : null);     // no longer in step
+      drawChart(c);
+    }));
+    T.bind(root, 't-all', (key) => { CHARTS.forEach((c) => T.mark(root, 't-' + c, key)); drawCharts(); });
 
     await load();
+  }
+
+  let _symbol = null;
+
+  /** Draw all three charts. Resolves to false when the ticker has no prices. */
+  async function drawCharts() {
+    return (await Promise.all(CHARTS.map(drawChart))).some(Boolean);
+  }
+
+  async function drawChart(name) {
+    const sym = _symbol, key = tfOf(name);
+    const s = await loadSeries(sym, key);
+    const canvas = document.getElementById('t-' + name);
+    if (!canvas || sym !== _symbol || key !== tfOf(name)) return !!s;   // superseded
+    ChartingHelpers.destroy(canvas);
+    if (s) ({ price: drawPrice, rsi: drawRsi, macd: drawMacd })[name](canvas, s);
+    return !!s;
   }
 
   async function load() {
     const sym = (document.getElementById('t-ticker').value || '').toUpperCase().trim();
     if (!sym) return;
-    const tf = TIMEFRAMES.find(t => t.key === activeTF) || TIMEFRAMES[4];
-    const months = tf.months;
-    const interval = tf.interval;
+    _symbol = sym;
 
     document.getElementById('t-title').textContent = sym + ' · loading…';
     document.getElementById('t-quote').innerHTML = `<div class="loading"><span class="spinner"></span> Loading…</div>`;
 
     // Fetch quote + historical + news + company profile in parallel — the
-    // last three are independent of the chart timeframe so they could be
-    // cached, but for simplicity we let them piggyback on every load.
-    const period1 = new Date(Date.now() - months * 30 * 24 * 3600 * 1000);
-    const period2 = new Date();
-    const [qRaw, rows, newsItems, profileSummary] = await Promise.all([
+    // last three don't depend on the chart timeframe.
+    const [qRaw, hasCharts, newsItems, profileSummary] = await Promise.all([
       window.api.quote([sym]).catch(() => []),
-      window.api.historical(sym, { period1, period2, interval }).catch(() => []),
+      drawCharts(),
       window.api.news(sym, { region: window.UI?.getRegion?.()?.key || 'US' }).catch(() => []),
       window.api.quoteSummary(sym, ['assetProfile', 'summaryProfile', 'financialData', 'defaultKeyStatistics']).catch(() => null),
     ]);
     const q = Array.isArray(qRaw) ? qRaw[0] : qRaw;
-    const arr = Array.isArray(rows) ? rows : (rows?.quotes || []);
+    if (sym !== _symbol) return;      // another ticker was loaded meanwhile
 
     // Always populate the hero header + wire action buttons FIRST, even if
     // historical data is missing (delisted / low-volume / brand-new tickers).
@@ -295,15 +357,8 @@
       openPortfolioQuickAdd(sym, q?.regularMarketPrice ?? 0, name);
     };
 
-    if (!arr || arr.length < 5) {
+    if (!hasCharts) {
       document.getElementById('t-quote').innerHTML = `<div class="empty">Historical chart data unavailable for "${sym}" — but you can still add it to your portfolio, watchlist, or set price alerts via the buttons above.</div>`;
-      // Clear chart panels so we don't render stale state from a previous ticker
-      const priceCanvas = document.getElementById('t-price');
-      const rsiCanvas   = document.getElementById('t-rsi');
-      const macdCanvas  = document.getElementById('t-macd');
-      if (priceCanvas?._chart) { priceCanvas._chart.destroy(); priceCanvas._chart = null; }
-      if (rsiCanvas?._chart)   { rsiCanvas._chart.destroy();   rsiCanvas._chart   = null; }
-      if (macdCanvas?._chart)  { macdCanvas._chart.destroy();  macdCanvas._chart  = null; }
       // Still try to surface news + profile if Yahoo had them
       renderTickerNews(sym, newsItems || []);
       renderTickerProfile(sym, q, profileSummary);
@@ -320,143 +375,99 @@
       quote.innerHTML = `
         <div class="stat"><div class="k">Last price</div><div class="v">${fmt.usd(q.regularMarketPrice, 2)}</div>
           <div class="d ${q.regularMarketChangePercent>=0?'up':'down'}">${fmt.change(q.regularMarketChangePercent)}</div></div>
-        <div class="stat"><div class="k">Day range</div><div class="v" style="font-size:14px">${fmt.usd(q.regularMarketDayLow,2)} – ${fmt.usd(q.regularMarketDayHigh,2)}</div></div>
-        <div class="stat"><div class="k">52-wk range</div><div class="v" style="font-size:14px">${fmt.usd(q.fiftyTwoWeekLow,2)} – ${fmt.usd(q.fiftyTwoWeekHigh,2)}</div></div>
-        <div class="stat"><div class="k">Market cap</div><div class="v" style="font-size:14px">${fmt.mcap(q.marketCap)}</div></div>
+        <div class="stat"><div class="k">Day range</div><div class="v" style="font-size:var(--fs-2);line-height:var(--lh-2)">${fmt.usd(q.regularMarketDayLow,2)} – ${fmt.usd(q.regularMarketDayHigh,2)}</div></div>
+        <div class="stat"><div class="k">52-wk range</div><div class="v" style="font-size:var(--fs-2);line-height:var(--lh-2)">${fmt.usd(q.fiftyTwoWeekLow,2)} – ${fmt.usd(q.fiftyTwoWeekHigh,2)}</div></div>
+        <div class="stat"><div class="k">Market cap</div><div class="v" style="font-size:var(--fs-2);line-height:var(--lh-2)">${fmt.mcap(q.marketCap)}</div></div>
       `;
-    }
-
-    // Prepare OHLC and closes. Require all four OHLC values to be finite
-    // numbers — the candlestick plugin does min/max math on them and any null
-    // will crash the chart. closes/dates are kept aligned with arr so overlay
-    // indices (SMA, EMA, Bollinger, etc.) line up with the candle x-values.
-    const ohlc = arr
-      .filter(r => [r.open, r.high, r.low, r.close].every(v => v != null && isFinite(v)))
-      .map(r => ({
-        x: new Date(r.date).getTime(),
-        o: r.open, h: r.high, l: r.low, c: r.close,
-      }));
-    const closes = arr.map(r => (r.close != null && isFinite(r.close)) ? r.close : null);
-    const dates  = arr.map(r => r.date);
-
-    // Indicators
-    const sma20 = Analytics.sma(closes, 20);
-    const sma50 = Analytics.sma(closes, 50);
-    const ema20 = Analytics.ema(closes, 20);
-    const bb    = Analytics.bollinger(closes, 20, 2);
-    const rsi   = Analytics.rsi(closes, 14);
-    const macd  = Analytics.macd(closes, 12, 26, 9);
-
-    // Price chart with candlesticks + overlays
-    // NOTE: the candlestick chart uses a timeseries x-axis, so every overlay point
-    // must be {x, y} — bare null entries crash Chart.js (it dereferences .x). For
-    // missing indicator values we emit {x, y:null} so Chart.js just draws a gap.
-    const overlayPoint = (arr2) => arr2.map((v, i) => ({
-      x: new Date(dates[i]).getTime(),
-      y: (v == null || !isFinite(v)) ? null : v,
-    }));
-    ChartingHelpers.candlestick(document.getElementById('t-price'), {
-      ohlc,
-      overlays: [
-        { type: 'line', label: 'SMA 20', data: overlayPoint(sma20), borderColor: '#4cc9f0', borderWidth: 1.5, pointRadius: 0, tension: 0 },
-        { type: 'line', label: 'SMA 50', data: overlayPoint(sma50), borderColor: '#7c4dff', borderWidth: 1.5, pointRadius: 0, tension: 0 },
-        { type: 'line', label: 'EMA 20', data: overlayPoint(ema20), borderColor: '#f5a524', borderWidth: 1.2, pointRadius: 0, borderDash: [4, 4], tension: 0 },
-        { type: 'line', label: 'Bollinger upper', data: overlayPoint(bb.upper), borderColor: 'rgba(239,68,68,.55)', borderWidth: 1, pointRadius: 0, tension: 0 },
-        { type: 'line', label: 'Bollinger lower', data: overlayPoint(bb.lower), borderColor: 'rgba(46,204,113,.55)', borderWidth: 1, pointRadius: 0, tension: 0 },
-      ],
-    });
-
-    // RSI
-    ChartingHelpers.line(document.getElementById('t-rsi'), {
-      labels: dates.map(d => fmt.date(d)),
-      datasets: [
-        { label: 'RSI 14', data: rsi, borderColor: '#4cc9f0', pointRadius: 0, tension: 0, borderWidth: 1.5 },
-        { label: 'Overbought 70', data: new Array(rsi.length).fill(70), borderColor: 'rgba(239,68,68,.6)', pointRadius: 0, borderDash: [3, 3], borderWidth: 1 },
-        { label: 'Oversold 30',   data: new Array(rsi.length).fill(30), borderColor: 'rgba(46,204,113,.6)', pointRadius: 0, borderDash: [3, 3], borderWidth: 1 },
-      ],
-      options: {
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { display: false },
-          y: { min: 0, max: 100, ticks: { color: ChartingHelpers.palette.axis }, grid: { color: ChartingHelpers.palette.grid } },
-        },
-      },
-    });
-
-    // MACD (bar histogram + two lines)
-    const macdCanvas = document.getElementById('t-macd');
-    if (macdCanvas._chart) macdCanvas._chart.destroy();
-    macdCanvas._chart = new Chart(macdCanvas.getContext('2d'), {
-      data: {
-        labels: dates.map(d => fmt.date(d)),
-        datasets: [
-          { type: 'bar', label: 'Histogram', data: macd.hist,
-            backgroundColor: macd.hist.map(v => v == null ? 'transparent' : (v >= 0 ? 'rgba(0,208,156,.65)' : 'rgba(255,84,112,.65)')),
-            borderWidth: 0, barThickness: 2 },
-          { type: 'line', label: 'MACD',   data: macd.macd,   borderColor: '#00d4ff', pointRadius: 0, tension: 0, borderWidth: 1.5 },
-          { type: 'line', label: 'Signal', data: macd.signal, borderColor: '#ffb547', pointRadius: 0, tension: 0, borderWidth: 1.5 },
-        ],
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        plugins: {
-          legend: { labels: { color: ChartingHelpers.palette.axis } },
-          tooltip: ChartingHelpers.tooltip('number2'),
-        },
-        scales: {
-          x: { display: false },
-          y: { ticks: { color: ChartingHelpers.palette.axis }, grid: { color: ChartingHelpers.palette.grid } },
-        },
-        animation: { duration: 480, easing: 'easeOutCubic' },
-      },
-    });
-
-    // Update live readings under each chart with plain-English interpretation
-    const rsiNow  = [...rsi].reverse().find(v => v != null && isFinite(v));
-    const rsiEl = document.getElementById('rsi-reading');
-    if (rsiEl) {
-      if (rsiNow == null) {
-        rsiEl.textContent = '—';
-        rsiEl.className = 'reading';
-      } else {
-        const cls = rsiNow > 70 ? 'warn' : rsiNow < 30 ? 'warn' : rsiNow >= 50 ? 'up' : 'down';
-        const verdict = rsiNow > 70 ? 'overbought' :
-                        rsiNow < 30 ? 'oversold' :
-                        rsiNow >= 50 ? 'healthy momentum' : 'weak momentum';
-        rsiEl.textContent = `${rsiNow.toFixed(0)} · ${verdict}`;
-        rsiEl.className = 'reading ' + cls;
-      }
-    }
-
-    const macdNow  = [...macd.macd].reverse().find(v => v != null && isFinite(v));
-    const sigNow   = [...macd.signal].reverse().find(v => v != null && isFinite(v));
-    const histNow  = [...macd.hist].reverse().find(v => v != null && isFinite(v));
-    const macdEl = document.getElementById('macd-reading');
-    if (macdEl) {
-      if (macdNow == null || sigNow == null) {
-        macdEl.textContent = '—';
-        macdEl.className = 'reading';
-      } else {
-        const bullish = macdNow > sigNow;
-        const histAccel = histNow != null && Math.abs(histNow) > 0.01;
-        const verdict = bullish
-          ? (histAccel ? 'bullish (momentum building)' : 'bullish (weak)')
-          : (histAccel ? 'bearish (momentum building)' : 'bearish (weak)');
-        macdEl.textContent = `MACD ${macdNow.toFixed(2)} · ${verdict}`;
-        macdEl.className = 'reading ' + (bullish ? 'up' : 'down');
-      }
+    } else {
+      quote.innerHTML = '<div class="empty">The live quote isn’t available right now. The charts below still are.</div>';
     }
 
     // Latest news for this ticker — render inline (SoFi-style detail page)
     renderTickerNews(sym, newsItems || []);
 
-    // Company description card
+    // Company description card + Wall Street price targets
     renderTickerProfile(sym, q, profileSummary);
+    renderAnalystTargets(q, profileSummary);
 
     // Options chain (Yahoo). Renders the available expirations + a table of
     // calls + puts for the user to scan and one-click into the portfolio
     // contract form.
     renderOptionsChain(sym, q);
+  }
+
+  // ---------- Charts ----------
+  function drawPrice(canvas, s) {
+    // The candlestick plugin crashes on any missing value, and overlays on a
+    // time axis must be {x, y} points, so gaps are y:null rather than absent.
+    const ohlc = s.bars.map((r, i) => ({ x: s.times[i], o: r.open, h: r.high, l: r.low, c: r.close }))
+      .filter((b) => [b.o, b.h, b.l, b.c].every((v) => v != null && isFinite(v)));
+    const line = (label, values, borderColor, extra) => ({
+      type: 'line', label, data: values.map((v, i) => ({ x: s.times[i], y: v })),
+      borderColor, borderWidth: 1.5, pointRadius: 0, tension: 0, ...extra });
+    ChartingHelpers.candlestick(canvas, {
+      ohlc, unit: s.unit,
+      overlays: [
+        line('SMA 20', s.sma20, '#4cc9f0'), line('SMA 50', s.sma50, '#7c4dff'),
+        line('EMA 20', s.ema20, '#f5a524', { borderWidth: 1.2, borderDash: [4, 4] }),
+        line('Bollinger upper', s.upper, 'rgba(239,68,68,.55)', { borderWidth: 1 }),
+        line('Bollinger lower', s.lower, 'rgba(46,204,113,.55)', { borderWidth: 1 }),
+      ],
+    });
+  }
+
+  /** Dates under the RSI and MACD panels, matched to the window. */
+  const axisLabels = (s) => s.times.map((t) => new Date(t).toLocaleString(undefined,
+    s.unit === 'hour' ? { hour: 'numeric', minute: '2-digit' }
+      : s.unit === 'year' ? { month: 'short', year: 'numeric' } : { month: 'short', day: 'numeric' }));
+  const axis = (extra) => ({
+    x: { ticks: { color: ChartingHelpers.palette.axis, maxTicksLimit: 6, maxRotation: 0 }, grid: { display: false } },
+    y: { ...extra, ticks: { color: ChartingHelpers.palette.axis }, grid: { color: ChartingHelpers.palette.grid } } });
+  const lastValue = (a) => [...a].reverse().find((v) => v != null && isFinite(v));
+  function reading(id, text, cls) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = text; el.className = 'reading ' + cls; }
+  }
+
+  function drawRsi(canvas, s) {
+    const flat = (label, y, borderColor) => ({ label, data: s.rsi.map(() => y), borderColor, pointRadius: 0, borderDash: [3, 3], borderWidth: 1 });
+    ChartingHelpers.line(canvas, {
+      labels: axisLabels(s),
+      datasets: [
+        { label: 'RSI 14', data: s.rsi, borderColor: '#4cc9f0', pointRadius: 0, tension: 0, borderWidth: 1.5 },
+        flat('Overbought 70', 70, 'rgba(239,68,68,.6)'), flat('Oversold 30', 30, 'rgba(46,204,113,.6)'),
+      ],
+      options: { plugins: { legend: { display: false }, tooltip: ChartingHelpers.tooltip('number0') }, scales: axis({ min: 0, max: 100 }) },
+    });
+    const v = lastValue(s.rsi);
+    if (v == null) return reading('rsi-reading', '—', '');
+    const [cls, verdict] = v > 70 ? ['warn', 'overbought'] : v < 30 ? ['warn', 'oversold']
+      : v >= 50 ? ['up', 'healthy momentum'] : ['down', 'weak momentum'];
+    reading('rsi-reading', `${v.toFixed(0)} · ${verdict}`, cls);
+  }
+
+  function drawMacd(canvas, s) {
+    const line = (label, data, borderColor) => ({ type: 'line', label, data, borderColor, pointRadius: 0, tension: 0, borderWidth: 1.5 });
+    canvas._chart = new Chart(canvas.getContext('2d'), {
+      data: {
+        labels: axisLabels(s),
+        datasets: [
+          { type: 'bar', label: 'Histogram', data: s.hist, borderWidth: 0, maxBarThickness: 6,
+            backgroundColor: s.hist.map((v) => (v >= 0 ? 'rgba(0,208,156,.65)' : 'rgba(255,84,112,.65)')) },
+          line('MACD', s.macd, '#00d4ff'), line('Signal', s.signal, '#ffb547'),
+        ],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: ChartingHelpers.palette.axis } }, tooltip: ChartingHelpers.tooltip('number2') },
+        scales: axis(),
+        interaction: { intersect: false, mode: 'index' },
+        animation: { duration: 480, easing: 'easeOutCubic' },
+      },
+    });
+    const m = lastValue(s.macd), sig = lastValue(s.signal), h = lastValue(s.hist);
+    if (m == null || sig == null) return reading('macd-reading', '—', '');
+    reading('macd-reading', `MACD ${m.toFixed(2)} · ${m > sig ? 'bullish' : 'bearish'} (${Math.abs(h) > 0.01 ? 'momentum building' : 'weak'})`, m > sig ? 'up' : 'down');
   }
 
   /** The chain itself lives in views/options-chain.js, shared with the Options tab. */
@@ -699,7 +710,7 @@
     };
 
     root.innerHTML = `
-      <div class="grid news-grid" style="gap:10px">
+      <div class="grid news-grid" style="gap:8px">
         ${top.map((n, i) => {
           const ts = n.providerPublishTime?._seconds || n.providerPublishTime || 0;
           const when = ts ? new Date(ts * 1000).toLocaleString() : '';
@@ -722,7 +733,7 @@
               ` : ''}
               <div class="news-meta">
                 <span>${when}</span>
-                <span style="margin-left:auto;display:inline-flex;align-items:center;gap:10px">
+                <span style="margin-left:auto;display:inline-flex;align-items:center;gap:8px">
                   ${pill}
                   <button class="news-readmore" data-open="${idx}" type="button">Open in browser ↗</button>
                 </span>
@@ -797,11 +808,11 @@
           <label>Number of shares</label>
           <input type="number" id="pq-shares" step="any" min="0" placeholder="e.g. 100 or 0.5 for fractional" autocomplete="off" />
 
-          <label style="margin-top:14px">Cost basis per share (${sym$})</label>
+          <label style="margin-top:16px">Cost basis per share (${sym$})</label>
           <input type="number" id="pq-cost" step="any" min="0" value="${priceFmt}" placeholder="e.g. ${priceFmt || '1.50'}" />
           <div class="aq-hint">${currentPrice ? `Suggested at the current price (${sym$}${priceFmt}). Edit to your actual cost.` : 'Enter the price you paid per share. Use 0 for gift shares.'}</div>
 
-          <label style="margin-top:14px">Purchase date <span style="font-weight:400;color:var(--muted);text-transform:none">(optional)</span></label>
+          <label style="margin-top:16px">Purchase date <span style="font-weight:400;color:var(--muted);text-transform:none">(optional)</span></label>
           <input type="text" id="pq-date" placeholder="YYYY-MM-DD" autocomplete="off" />
         </div>
 

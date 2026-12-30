@@ -33,13 +33,13 @@
           <div><h2>Ask the team</h2><div class="sub">Uses your Gemini / OpenAI / Anthropic key from Settings. Sends portfolio + watchlist as context.</div></div>
           <div style="display:flex;gap:8px"><button class="btn ghost" id="ag-export">Export journal</button><button class="btn ghost" id="ag-clear">Clear chat</button></div>
         </div>
-        <textarea id="ag-input" placeholder="e.g. Should I add to my NVDA position? Or: Is JEPQ still a good income play at these rates? Or: What's the risk of my portfolio being too tech-heavy?" style="width:100%;min-height:80px;padding:14px;background:rgba(255,255,255,.03);border:1px solid var(--border-soft);border-radius:10px;color:var(--text);font-family:inherit;font-size:14px;resize:vertical"></textarea>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;flex-wrap:wrap;gap:8px">
-          <span class="sub" style="font-size:11.5px">Portfolio, watchlist, and shadow-trades stats (if any) auto-included as context.
-            <label style="display:flex;gap:8px;align-items:center;margin-top:6px;cursor:pointer"><input type="checkbox" id="ag-journal" ${withJournal ? 'checked' : ''} style="width:auto" /> Also send my notes and trade history to the AI provider</label></span>
+        <textarea id="ag-input" placeholder="e.g. Should I add to my NVDA position? Or: Is JEPQ still a good income play at these rates? Or: What's the risk of my portfolio being too tech-heavy?" style="width:100%;min-height:80px;padding:16px;background:var(--glass-2);border:1px solid var(--border-soft);border-radius:8px;color:var(--text);font-family:inherit;font-size:var(--fs-2);line-height:var(--lh-2);resize:vertical"></textarea>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-wrap:wrap;gap:8px">
+          <span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">Portfolio, watchlist, and shadow-trades stats (if any) auto-included as context.
+            <label style="display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" id="ag-journal" ${withJournal ? 'checked' : ''} /> Also send my notes and trade history to the AI provider</label></span>
           <button class="btn" id="ag-ask">Ask the team</button>
         </div>
-        <div id="ag-status" class="sub" style="margin-top:8px;font-size:12px;display:none"></div>
+        <div id="ag-status" class="sub" style="margin-top:8px;font-size:var(--fs-1);line-height:var(--lh-1);display:none"></div>
       </section>
 
       <div id="ag-history"></div>
@@ -53,7 +53,7 @@
     const box = root.querySelector('#ag-history');
     if (!box) return;
     if (!history.length) {
-      box.innerHTML = `<section class="card" style="text-align:center;padding:36px 20px"><div style="font-size:40px;margin-bottom:10px">💬</div><h3 style="margin-bottom:6px">No conversations yet</h3><p class="sub">Ask a question above and see how three specialists analyze it.</p></section>`;
+      box.innerHTML = `<section class="card" style="text-align:center;padding:32px 24px"><div style="font-size:var(--fs-4);line-height:var(--lh-4);margin-bottom:8px">💬</div><h3 style="margin-bottom:8px">No conversations yet</h3><p class="sub">Ask a question above and see how three specialists analyze it.</p></section>`;
       return;
     }
     // Group by conversation turn (user message + its 3 responses)
@@ -80,7 +80,7 @@
     const time = t.user?.at ? new Date(t.user.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
     return `
       <section class="card ag-turn" style="margin-bottom:16px">
-        <div class="ag-user"><strong>You</strong> <span class="sub" style="font-size:11px">· ${time}</span><div class="ag-user-text">${_esc(t.user?.text || '')}</div></div>
+        <div class="ag-user"><strong>You</strong> <span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">· ${time}</span><div class="ag-user-text">${_esc(t.user?.text || '')}</div></div>
         <div class="ag-agents-grid">
           ${agentPanel('📈 Quant',  'quant', t.quant)}
           ${agentPanel('🛡 Risk',   'risk',  t.risk)}
@@ -122,7 +122,7 @@
         history.push({ id: 'c_' + now, role: 'coach', text: res.coach,  at: Date.now(), provider: res.provider });
         await window.Agent.saveHistory(region.key, history);
         input.value = '';
-        await render(document.getElementById('view-root'));
+        await render(root);     // this page's own element, even if you've moved on
       } catch (err) {
         toast('Agent chat failed: ' + (err?.message || err), 'error');
       } finally {
@@ -142,7 +142,7 @@
     if (clear) clear.addEventListener('click', async () => {
       if (!confirm('Clear all chat history for this region?\n\nThe cloud copy is also wiped on next sync.')) return;
       await window.Agent.clearHistory(region.key);
-      await render(document.getElementById('view-root'));
+      await render(root);     // this page's own element, even if you've moved on
     });
   }
 

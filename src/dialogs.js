@@ -28,14 +28,21 @@
         <div class="aq-body">${body}</div>
         <div class="aq-foot">${foot}</div>
       </div>`;
+    let done = false;
     const close = () => {
-      if (!el.isConnected) return;
-      document.removeEventListener('keydown', onKey);
+      if (done) return;
+      done = true;
+      document.removeEventListener('keydown', onKey, true);
       el.remove();
       onClose?.();
     };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    document.addEventListener('keydown', onKey);
+    // Capture phase, and stop there: app.js has its own Escape handler that
+    // tears out "stuck" overlays without telling them.
+    const onKey = (e) => {
+      if (!el.isConnected) return close();      // removed by someone else: just tidy up
+      if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    };
+    document.addEventListener('keydown', onKey, true);
     el.addEventListener('mousedown', (e) => { if (e.target === el) close(); });
     el.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
     document.body.appendChild(el);

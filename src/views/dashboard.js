@@ -23,7 +23,6 @@
     return (r && r.indices) ? r.indices : MARKET_INDICES_US;
   }
 
-  const DASH_TF = [1, 3, 5, 10, 20, 30];   // projection length in years
   let liveSubMarket = null;
   let liveSubCards = null;
 
@@ -37,29 +36,30 @@
     // amount / monthly / years. Default to 0 so switching to a fresh region
     // shows "₹0" / "$0" instead of inheriting the other region's number.
     const inputs = (await window.UI?.regionStoreGet?.('dashboard.inputs', null)) || {
-      amount: 0, monthly: 0, years: 5, paths: 5000,
+      amount: 0, monthly: 0, horizon: '5Y', paths: 5000,
     };
+    const T = window.Timeframe;
+
+    // The greeting takes the page title's place: one heading, not two.
+    if (document.querySelector('.nav-item.active')?.dataset.view === 'dashboard') {
+      document.getElementById('view-title').textContent = greet;
+      document.getElementById('view-sub').textContent = todayStr;
+    }
 
     root.innerHTML = `
-      <div class="greeting-row">
-        <div class="greeting"><span class="accent">${greet.split(',')[0]}</span>${greet.includes(',') ? ', ' + greet.split(',').slice(1).join(',') : ''}</div>
-        <div class="greeting-meta">${todayStr}</div>
-      </div>
-
       <!-- HERO BANNER — big portfolio summary (actual holdings × live prices) -->
       <section class="hero-card" id="dash-hero">
         <div class="hero-grid">
           <div>
-            <div class="hero-label">Total invested</div>
-            <div class="hero-value gradient" id="hero-invested">${(window.UI?.getRegion?.()?.currencySymbol) || '$'}0</div>
-            <div class="hero-change up" id="hero-change">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:14px;height:14px"><path d="M7 17l9-9M9 7h7v7"/></svg>
+            <div class="hero-label">Current value</div>
+            <div class="hero-value" id="hero-current">${(window.UI?.getRegion?.()?.currencySymbol) || '$'}0</div>
+            <div class="hero-change" id="hero-change">
               <span id="hero-change-text">no holdings yet — add some on Portfolio</span>
             </div>
           </div>
           <div>
-            <div class="hero-label">Current value</div>
-            <div class="hero-secondary" id="hero-current">—</div>
+            <div class="hero-label">Total invested</div>
+            <div class="hero-secondary" id="hero-invested">—</div>
           </div>
           <div>
             <div class="hero-label">Total P&amp;L</div>
@@ -73,15 +73,15 @@
       </section>
 
       <!-- "WHAT-IF" CHART — Monte Carlo projection from a hypothetical starting amount -->
-      <section class="card focal-chart" style="margin-bottom:18px">
-        <div class="section-head" style="margin-bottom:6px">
+      <section class="card focal-chart" style="margin-bottom:16px">
+        <div class="section-head" style="margin-bottom:8px">
           <div>
-            <h2 style="font-size:18px">What if you invested ${(window.UI?.getRegion?.()?.currencySymbol) || '$'}<span id="dash-projection-amount">${(inputs.amount || 0).toLocaleString()}</span> today?</h2>
+            <h2 style="font-size:var(--fs-3);line-height:var(--lh-3)">What if you invested ${(window.UI?.getRegion?.()?.currencySymbol) || '$'}<span id="dash-projection-amount">${(inputs.amount || 0).toLocaleString()}</span> <span id="dash-projection-when">today</span>?</h2>
             <div class="sub">Monte Carlo simulation across three risk profiles · shaded band = 5–95% range · line = median outcome</div>
           </div>
-          <div class="tf-chips" data-dash-tf>${DASH_TF.map((y) => `<button class="tf-chip" data-years="${y}">${y}Y</button>`).join('')}</div>
+          ${T.html('dash-mc', T.WINDOWS, inputs.horizon || '5Y', 'Projection length')}
         </div>
-        <div class="chart-wrap" style="height:380px"><canvas id="dash-mc-chart"></canvas></div>
+        <div class="chart-wrap" style="height:384px"><canvas id="dash-mc-chart"></canvas></div>
       </section>
 
       <!-- CUSTOMIZE — collapsible inputs. Auto-opens when amount is 0 so
@@ -92,14 +92,10 @@
           <span>Customize projection inputs</span>
           <span class="customize-summary" id="customize-summary"></span>
         </summary>
-        <div class="form-row" style="margin-top:14px">
+        <div class="form-row" style="margin-top:16px">
           <div>
             <label>Investment amount (${(window.UI?.getRegion?.()?.currencySymbol) || '$'})</label>
             <input id="dash-amount" type="number" value="${inputs.amount || 0}" min="0" step="100" placeholder="e.g. ${(window.UI?.getRegion?.()?.key === 'IN') ? '50000' : '10000'}" />
-          </div>
-          <div>
-            <label>Time horizon (years)</label>
-            <input id="dash-years" type="number" value="${inputs.years || 5}" min="1" max="30" step="1" />
           </div>
           <div>
             <label>Monthly contribution</label>
@@ -114,26 +110,26 @@
             </select>
           </div>
         </div>
-        <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+        <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
           <button class="btn" id="dash-run">Run projections</button>
           <button class="btn secondary" id="dash-run-mc">Re-run Monte Carlo</button>
         </div>
       </details>
 
-      <section style="margin-bottom:18px">
+      <section style="margin-bottom:16px">
         <div class="section-head">
           <div><h2>Market snapshot</h2><div class="sub">Live index &amp; ETF quotes</div></div>
         </div>
         <div id="dash-market" class="grid g-4"></div>
       </section>
 
-      <section id="dash-portfolios" class="grid g-3" style="margin-bottom:18px"></section>
+      <section id="dash-portfolios" class="grid g-3" style="margin-bottom:16px"></section>
 
       <section class="card">
-        <div class="section-head"><div><h2>Historical growth comparison (Base CAGR)</h2><div class="sub">Deterministic — assumes constant annual return</div></div>
-          <div class="tf-chips" data-dash-tf>${DASH_TF.map((y) => `<button class="tf-chip" data-years="${y}">${y}Y</button>`).join('')}</div>
+        <div class="section-head"><div><h2>How they actually did</h2><div class="sub" id="dash-growth-sub">Real prices, dividends included</div></div>
+          ${T.html('dash-growth', T.WINDOWS, '1Y')}
         </div>
-        <div class="chart-wrap" style="height:320px"><canvas id="dash-base-chart"></canvas></div>
+        <div class="chart-wrap" style="height:320px"><canvas id="dash-growth-chart"></canvas></div>
       </section>
     `;
 
@@ -141,45 +137,32 @@
     const sym = (window.UI?.getRegion?.()?.currencySymbol) || '$';
     const updateCustomizeSummary = async () => {
       const a = parseFloat(document.getElementById('dash-amount').value)  || 0;
-      const y = parseInt(document.getElementById('dash-years').value)     || 5;
+      const h = horizon();
       const m = parseFloat(document.getElementById('dash-monthly').value) || 0;
       const p = parseInt(document.getElementById('dash-paths').value)     || 5000;
       const sum = document.getElementById('customize-summary');
-      if (sum) sum.textContent = `${sym}${a.toLocaleString()} · ${y} years · ${sym}${m.toLocaleString()}/mo · ${p.toLocaleString()} paths`;
+      if (sum) sum.textContent = `${sym}${a.toLocaleString()} · ${h} · ${sym}${m.toLocaleString()}/mo · ${p.toLocaleString()} paths`;
       const projAmt = document.getElementById('dash-projection-amount');
       if (projAmt) projAmt.textContent = a.toLocaleString();
       // Persist to the active region's bucket
       if (window.UI?.regionStoreSet) {
-        await window.UI.regionStoreSet('dashboard.inputs', { amount: a, monthly: m, years: y, paths: p });
+        await window.UI.regionStoreSet('dashboard.inputs', { amount: a, monthly: m, horizon: h, paths: p });
       }
     };
-    ['dash-amount','dash-years','dash-monthly','dash-paths'].forEach(id => {
+    ['dash-amount','dash-monthly','dash-paths'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         el.addEventListener('input', updateCustomizeSummary);
         el.addEventListener('change', updateCustomizeSummary);
       }
     });
+    _horizon = T.current('dash-mc', T.WINDOWS, T.WINDOWS.includes(inputs.horizon) ? inputs.horizon : '5Y');
     updateCustomizeSummary(); // seed initial summary text from saved values
-
-    // Both charts look forward, so their timeframe IS the projection horizon.
-    // The chips and the "Time horizon" box are two views of one number.
-    const markTF = () => {
-      const y = parseInt(document.getElementById('dash-years').value);
-      root.querySelectorAll('[data-dash-tf] .tf-chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.years) === y));
-    };
-    root.querySelectorAll('[data-dash-tf] .tf-chip').forEach((c) => c.addEventListener('click', () => {
-      const el = document.getElementById('dash-years');
-      el.value = c.dataset.years;
-      el.dispatchEvent(new Event('change'));
-    }));
-    document.getElementById('dash-years').addEventListener('input', markTF);
-    document.getElementById('dash-years').addEventListener('change', markTF);
-    markTF();
+    T.bind(root, 'dash-mc', (key) => { _horizon = key; updateCustomizeSummary(); run(); });
 
     document.getElementById('dash-run').addEventListener('click', run);
     document.getElementById('dash-run-mc').addEventListener('click', run);
-    ['dash-amount', 'dash-years', 'dash-monthly', 'dash-paths'].forEach(id => {
+    ['dash-amount', 'dash-monthly', 'dash-paths'].forEach(id => {
       document.getElementById(id).addEventListener('change', run);
     });
 
@@ -228,17 +211,16 @@
     });
   }
 
-  function sumWeights(h) { return h.reduce((s, x) => s + x.weight, 0); }
-
   async function run() {
     const amount = Math.max(0, parseFloat(document.getElementById('dash-amount').value) || 0);
-    const years  = Math.max(1, Math.min(30, parseInt(document.getElementById('dash-years').value) || 1));
+    const tf = horizon();
+    const years = window.Timeframe.years(tf);
     const monthly = Math.max(0, parseFloat(document.getElementById('dash-monthly').value) || 0);
     const paths = parseInt(document.getElementById('dash-paths').value) || 5000;
 
     const cardsRoot = document.getElementById('dash-portfolios');
     cardsRoot.innerHTML = window.UI?.skeleton
-      ? `<div class="grid g-3" style="gap:18px">${window.UI.skeleton('card', { rows: 5 })}${window.UI.skeleton('card', { rows: 5 })}${window.UI.skeleton('card', { rows: 5 })}</div>`
+      ? `<div class="grid g-3" style="gap:16px">${window.UI.skeleton('card', { rows: 5 })}${window.UI.skeleton('card', { rows: 5 })}${window.UI.skeleton('card', { rows: 5 })}</div>`
       : `<div class="loading"><span class="spinner"></span> Fetching live prices &amp; historical data…</div>`;
 
     // Fetch per-ticker historical + live quote data for all 3 portfolios in parallel.
@@ -280,15 +262,21 @@
       };
     }
 
+    // One simulation per portfolio feeds both its card and the chart, so the
+    // two can never disagree.
+    const mcResults = {};
+    for (const key of Object.keys(PORTFOLIOS)) {
+      mcResults[key] = Analytics.monteCarlo({
+        principal: amount, monthly, years,
+        mu: portStats[key].mu, sigma: portStats[key].sigma,
+        paths, steps: 252,
+      });
+    }
+
     // Render cards
     const cardsHtml = Object.entries(PORTFOLIOS).map(([key, p]) => {
       const st = portStats[key];
-      const mc = Analytics.monteCarlo({
-        principal: amount, monthly, years,
-        mu: st.mu, sigma: st.sigma,
-        paths, steps: 52, // weekly steps for speed per-card
-      });
-      const invested = amount + monthly * 12 * years;
+      const mc = mcResults[key];
       const holdingsRows = p.holdings.map((h, i) => {
         const q = quoteBy.get(h.ticker);
         const alloc = amount * h.weight;
@@ -307,7 +295,7 @@
             <td>${fmt.usd(alloc)}</td>
             <td class="d-price-cell">
               <div class="d-price">${price ? fmt.usd(price, 2) : '—'}</div>
-              <div class="d-chg ${chg>=0?'pos':'neg'}" style="font-size:11px">${fmt.change(chg)}</div>
+              <div class="d-chg ${chg>=0?'pos':'neg'}" style="font-size:var(--fs-1);line-height:var(--lh-1)">${fmt.change(chg)}</div>
             </td>
             <td class="d-shares">${shares ? shares.toFixed(2) : '—'}</td>
             <td>${fmt.pct(cagr)}</td>
@@ -317,11 +305,11 @@
         <div class="card portfolio-card ${p.cls}" data-port="${key}">
           <div class="ribbon">${p.cls==='low'?'LOW':p.cls==='med'?'MED':'HIGH'} RISK</div>
           <h2>${p.name}</h2>
-          <div class="sub" style="margin-bottom:10px">${p.tag}</div>
+          <div class="sub" style="margin-bottom:8px">${p.tag}</div>
 
-          <div class="grid g-2" style="margin-bottom:10px">
-            <div class="stat"><div class="k">Invested total</div><div class="v">${fmt.usd(invested)}</div></div>
-            <div class="stat"><div class="k">Median (MC, ${years}y)</div><div class="v">${fmt.usd(mc.median)}</div></div>
+          <div class="grid g-2" style="margin-bottom:8px">
+            <div class="stat"><div class="k">Invested total</div><div class="v">${fmt.usd(mc.invested)}</div></div>
+            <div class="stat"><div class="k">Median (${tf})</div><div class="v">${fmt.usd(mc.median)}</div></div>
             <div class="stat"><div class="k">5th percentile (worst)</div><div class="v" style="color:#ff8a8a">${fmt.usd(mc.p5)}</div></div>
             <div class="stat"><div class="k">95th percentile (best)</div><div class="v" style="color:#6bf0a0">${fmt.usd(mc.p95)}</div></div>
             <div class="stat"><div class="k">Historical CAGR</div><div class="v">${fmt.pct(st.cagr)}</div></div>
@@ -342,22 +330,14 @@
     }).join('');
     cardsRoot.innerHTML = cardsHtml;
 
-    // MC combined chart: plot median path + 5/95 band for each portfolio
-    const mcResults = {};
-    for (const [key, p] of Object.entries(PORTFOLIOS)) {
-      const st = portStats[key];
-      mcResults[key] = Analytics.monteCarlo({
-        principal: amount, monthly, years,
-        mu: st.mu, sigma: st.sigma,
-        paths, steps: 252,
-      });
-    }
-    renderMCChart(mcResults, years);
-    renderBaseChart(portStats, amount, monthly, years);
+    renderMCChart(mcResults, years, tf);
+    const drawGrowth = (key) => renderGrowthChart(histBy, amount || 10000, key);
+    window.Timeframe.bind(document, 'dash-growth', drawGrowth);
+    drawGrowth(window.Timeframe.current('dash-growth', window.Timeframe.WINDOWS, '1Y'));
 
     // Expose for reports view
     window.DASH_LATEST = {
-      amount, years, monthly,
+      amount, years, horizon: tf, monthly,
       portStats, mcResults,
       quotes: Array.from(quoteBy.values()),
     };
@@ -387,18 +367,26 @@
           const pct = (tick.price - base) / base;
           chgEl.textContent = fmt.change(pct * 100);
           chgEl.className = 'd-chg ' + (pct >= 0 ? 'pos' : 'neg');
-          chgEl.style.fontSize = '11px';
+          
         }
       });
     });
   }
 
-  function renderMCChart(mcResults, years) {
+  /** The projection window. Lives in the chips, saved with the other inputs. */
+  let _horizon = '5Y';
+  const horizon = () => _horizon;
+
+  function renderMCChart(mcResults, years, tf) {
     const canvas = document.getElementById('dash-mc-chart');
     const firstLen = mcResults.low.meanPath.length;
+    // YTD can't be projected forward, so it starts on January 1 and shows the
+    // range the model would have given you for the year so far.
+    const from = tf === 'YTD' ? window.Timeframe.start('YTD') : Date.now();
+    const when = document.getElementById('dash-projection-when');
+    if (when) when.textContent = tf === 'YTD' ? 'on January 1' : 'today';
     const labels = Array.from({ length: firstLen }, (_, i) =>
-      'Y' + (i * (years / (firstLen - 1))).toFixed(1)
-    );
+      dayLabel(from + (i / (firstLen - 1 || 1)) * years * 365.25 * 86_400_000, years > 1));
     const colors = { low: '#2ecc71', med: '#f5a524', high: '#ef4444' };
     const datasets = [];
     for (const key of ['low', 'med', 'high']) {
@@ -406,10 +394,7 @@
       const c = colors[key];
       datasets.push({
         label: `${key.toUpperCase()} · median`,
-        data: mc.meanPath.map((_, i) => {
-          // use median path approximation: sort each ts column? We have p5, p95. For median use meanPath (close enough for symmetric log-normal)
-          return mc.meanPath[i];
-        }),
+        data: mc.medianPath,
         borderColor: c, backgroundColor: c + '33', fill: false, tension: .25, pointRadius: 0, borderWidth: 2,
       });
       datasets.push({
@@ -439,37 +424,41 @@
     });
   }
 
-  function renderBaseChart(portStats, amount, monthly, years) {
-    const canvas = document.getElementById('dash-base-chart');
-    const labels = [];
-    for (let y = 0; y <= years; y++) labels.push('Y' + y);
-    const series = (mu) => {
-      const r = Math.exp(mu) - 1;
-      const out = [];
-      for (let y = 0; y <= years; y++) {
-        const fvLump = amount * Math.pow(1 + r, y);
-        const rm = Math.pow(1 + r, 1 / 12) - 1;
-        const months = y * 12;
-        const fvM = monthly > 0 && rm !== 0 ? monthly * ((Math.pow(1 + rm, months) - 1) / rm) : monthly * months;
-        out.push(fvLump + fvM);
-      }
-      return out;
-    };
+  const dayLabel = (ms, long) => new Date(ms).toLocaleDateString(undefined,
+    long ? { month: 'short', year: 'numeric' } : { month: 'short', day: 'numeric' });
+
+  /** What each portfolio really did over the window, from actual prices. */
+  function renderGrowthChart(histBy, amount, tf) {
+    const canvas = document.getElementById('dash-growth-chart');
+    if (!canvas) return;
+    const colors = { low: '#2ecc71', med: '#f5a524', high: '#ef4444' };
+    const lines = Object.entries(PORTFOLIOS).map(([key, p]) => ({
+      key, pts: Analytics.basketGrowth(p.holdings, histBy, window.Timeframe.start(tf), amount) }));
+    const spine = lines.reduce((a, l) => (l.pts.length > a.length ? l.pts : a), []);
+    const sub = document.getElementById('dash-growth-sub');
+    sub.textContent = spine.length === 1
+      ? `No trading days in this window yet. The line starts after the next market close`
+      : spine.length ? `Growth of ${fmt.usd(amount)} since ${fmt.date(spine[0].t)}. Real prices, dividends included`
+      : 'No price history available right now';
     ChartingHelpers.line(canvas, {
-      labels,
-      datasets: [
-        { label: 'LOW',  data: series(portStats.low.mu),  borderColor: '#2ecc71', backgroundColor: 'rgba(46,204,113,.12)', fill: true, tension: .3 },
-        { label: 'MED',  data: series(portStats.med.mu),  borderColor: '#f5a524', backgroundColor: 'rgba(245,165,36,.12)', fill: true, tension: .3 },
-        { label: 'HIGH', data: series(portStats.high.mu), borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,.12)', fill: true, tension: .3 },
-      ],
+      labels: spine.map((x) => dayLabel(x.t, tf === '3Y' || tf === '5Y')),
+      datasets: lines.filter((l) => l.pts.length).map(({ key, pts }) => {
+        const by = new Map(pts.map((x) => [x.t, x.v]));
+        const gain = pts[pts.length - 1].v / amount - 1;
+        return {
+          label: `${key.toUpperCase()} ${gain >= 0 ? '+' : ''}${fmt.pct(gain, 1)}`, data: spine.map((x) => by.get(x.t) ?? null),
+          borderColor: colors[key], backgroundColor: colors[key], fill: false, tension: 0, borderWidth: 2, spanGaps: true,
+          pointRadius: spine.length < 6 ? 4 : 0,      // a line needs two points; early January has one
+        };
+      }),
       options: {
         plugins: {
-          tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${fmt.usd(c.parsed.y)}` } },
+          tooltip: { callbacks: { label: (c) => `${c.dataset.label.split(' ')[0]}: ${fmt.usd(c.parsed.y)}` } },
           legend: { position: 'bottom' },
         },
         scales: {
-          x: { ticks: { color: ChartingHelpers.palette.axis }, grid: { color: ChartingHelpers.palette.grid } },
-          y: { ticks: { color: ChartingHelpers.palette.axis, callback: v => fmt.usd(v) }, grid: { color: ChartingHelpers.palette.grid } },
+          x: { ticks: { color: ChartingHelpers.palette.axis, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: ChartingHelpers.palette.grid } },
+          y: { ticks: { color: ChartingHelpers.palette.axis, callback: (v) => fmt.usd(v) }, grid: { color: ChartingHelpers.palette.grid } },
         },
       },
     });
@@ -490,14 +479,14 @@
 
     const holdings = await (window.UI?.regionStoreGet?.('portfolio', []) || Promise.resolve([]));
     if (!Array.isArray(holdings) || holdings.length === 0) {
+      document.body.dataset.mood = '';
       // Empty portfolio in this region — show zeros and a nudge
       if (investedEl) investedEl.textContent = sym + '0';
       if (currentEl)  currentEl.textContent  = sym + '0';
       if (plEl)       { plEl.textContent     = sym + '0'; plEl.style.color = ''; }
       if (todayEl)    { todayEl.textContent  = sym + '0'; todayEl.style.color = ''; }
       if (changeEl) {
-        changeEl.classList.remove('up', 'down');
-        changeEl.classList.add('up');
+        changeEl.classList.remove('up', 'down');   // nothing owned, nothing up or down
       }
       if (changeText) changeText.textContent = 'no holdings yet — add some on Portfolio';
       return;
@@ -523,6 +512,9 @@
     const totalPL    = totalValue - totalCost;
     const totalPLPct = totalCost > 0 ? totalPL / totalCost : 0;
     const todayPct   = totalValue > 0 ? todayGain / (totalValue - todayGain) : 0;
+
+    // Ambient light: green when your holdings are up today, red when down.
+    document.body.dataset.mood = todayPct > 0.0005 ? 'up' : todayPct < -0.0005 ? 'down' : '';
 
     // Animate the big numbers (count up). Format in active region's currency.
     const fmtMoney = (v) => fmt.usd(v, 0);

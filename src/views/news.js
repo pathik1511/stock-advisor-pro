@@ -25,7 +25,7 @@
         <div>
           <div class="mh-label">Market news</div>
           <div class="mh-value gradient" id="n-hero-count">—</div>
-          <div class="mh-change up">
+          <div class="mh-change">
             <span id="n-hero-sub">type a ticker or leave blank for trending headlines</span>
           </div>
         </div>
@@ -37,7 +37,7 @@
       </section>
 
       <section class="card" style="margin-bottom:16px">
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
           <div style="flex:1;min-width:240px">
             <label>Ticker (leave blank for trending)</label>
             <input id="n-ticker" type="text" placeholder="e.g. AAPL, NVDA, GLD" />
@@ -71,7 +71,7 @@
         items = await window.api.news(sym, { region });
       } else {
         // Aggregate across 5 random tickers from the active region's sample list
-        const pool = window.UI?.getRegion?.()?.sampleTickers || UNIVERSE.map(u => u.s);
+        const pool = window.UI.getRegion().sampleTickers;
         const pick = pool.slice().sort(() => Math.random() - 0.5).slice(0, 5);
         const batches = await Promise.all(pick.map(s => window.api.news(s, { region }).catch(() => [])));
         items = batches.flat();
@@ -158,7 +158,7 @@
 
       root.innerHTML = `
         ${sourceStrip}
-        <section class="grid news-grid" style="gap:12px">
+        <section class="grid news-grid" style="gap:16px">
           ${items.map((n, i) => {
             const ts = n.providerPublishTime?._seconds || n.providerPublishTime || 0;
             const when = ts ? new Date(ts * 1000).toLocaleString() : '';
@@ -187,7 +187,7 @@
                 <div class="news-meta">
                   <span>${when}</span>
                   ${rel ? `<span>·</span><span style="color:var(--accent)">${escape(rel)}</span>` : ''}
-                  <span style="margin-left:auto;display:inline-flex;align-items:center;gap:10px">
+                  <span style="margin-left:auto;display:inline-flex;align-items:center;gap:8px">
                     <button class="news-ai-btn" data-ai="n${idx}" data-aitext="${escape(n.title || '')}" data-aiurl="${escape(n.link || '')}" type="button" title="Get an AI-generated plain-English summary">
                       ✨ AI summary
                     </button>

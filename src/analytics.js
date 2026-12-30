@@ -95,12 +95,12 @@
   A.monteCarlo = function (p) {
     const principal = +p.principal || 0;
     const monthly = +p.monthly || 0;
-    const years = Math.max(1, +p.years || 1);
+    const years = +p.years > 0 ? +p.years : 1;      // fractions are fine: 0.25 = 3 months
     const mu = +p.mu || 0;
     const sigma = +p.sigma || 0;
     const paths = Math.max(200, Math.min(20000, +p.paths || 5000));
     const stepsPerYear = Math.max(12, +p.steps || 252);
-    const steps = stepsPerYear * years;
+    const steps = Math.max(1, Math.round(stepsPerYear * years));
     const dt = 1 / stepsPerYear;
     const monthlyStep = Math.round(stepsPerYear / 12);
 
@@ -117,7 +117,9 @@
       tsMatrix[0][pi] = v;
       for (let s = 1; s <= steps; s++) {
         const z = A.randn();
-        const growth = Math.exp((mu - 0.5 * sigma * sigma) * dt + sigma * Math.sqrt(dt) * z);
+        // mu is the average LOG return, which already includes volatility drag,
+        // so there is no extra -sigma²/2 here. The median path is e^(mu·t).
+        const growth = Math.exp(mu * dt + sigma * Math.sqrt(dt) * z);
         v *= growth;
         if (monthly > 0 && s % monthlyStep === 0) v += monthly;
         if (s % sampleInterval === 0 && tsIdx + 1 < tsCount) {
@@ -130,11 +132,12 @@
 
     const sorted = Array.from(final).sort((a, b) => a - b);
     const pct = (q) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(q * sorted.length)))];
-    const invested = principal + monthly * 12 * years;
+    const invested = principal + monthly * Math.floor(steps / monthlyStep);
     let lossCount = 0;
     for (let i = 0; i < sorted.length; i++) if (sorted[i] < invested) lossCount++;
 
     const meanPath = new Array(tsCount);
+    const medianPath = new Array(tsCount);
     const p5Path   = new Array(tsCount);
     const p95Path  = new Array(tsCount);
     const p25Path  = new Array(tsCount);
@@ -142,6 +145,7 @@
     for (let i = 0; i < tsCount; i++) {
       const row = Array.from(tsMatrix[i]).sort((a, b) => a - b);
       meanPath[i] = row.reduce((a, b) => a + b, 0) / row.length;
+      medianPath[i] = row[Math.floor(0.5 * row.length)];
       p5Path[i]   = row[Math.floor(0.05 * row.length)];
       p95Path[i]  = row[Math.floor(0.95 * row.length)];
       p25Path[i]  = row[Math.floor(0.25 * row.length)];
@@ -155,7 +159,7 @@
       mean:  sorted.reduce((a, b) => a + b, 0) / sorted.length,
       p5: pct(0.05), p25: pct(0.25), p75: pct(0.75), p95: pct(0.95),
       probLoss: lossCount / sorted.length,
-      meanPath, p5Path, p95Path, p25Path, p75Path,
+      meanPath, medianPath, p5Path, p95Path, p25Path, p75Path,
       sampleInterval, steps,
     };
   };
@@ -244,14 +248,15 @@
       if (d > 0) gains += d; else losses -= d;
     }
     let avgG = gains / period, avgL = losses / period;
-    out[period] = 100 - 100 / (1 + (avgL === 0 ? Infinity : avgG / avgL));
+    // No losses at all is 100; no movement at all is neutral, not overbought.
+    const score = () => (avgL === 0 ? (avgG === 0 ? 50 : 100) : 100 - 100 / (1 + avgG / avgL));
+    out[period] = score();
     for (let i = period + 1; i < closes.length; i++) {
       const d = closes[i] - closes[i - 1];
       const g = Math.max(d, 0), l = Math.max(-d, 0);
       avgG = (avgG * (period - 1) + g) / period;
       avgL = (avgL * (period - 1) + l) / period;
-      const rs = avgL === 0 ? Infinity : avgG / avgL;
-      out[i] = 100 - 100 / (1 + rs);
+      out[i] = score();
     }
     return out;
   };
@@ -262,9 +267,10 @@
       (emaFast[i] != null && emaSlow[i] != null) ? emaFast[i] - emaSlow[i] : null
     );
     // Signal = EMA of macd where non-null
-    const clean = macd.map(v => v == null ? 0 : v);
-    const sig = A.ema(clean, signal);
-    const signalLine = macd.map((v, i) => v == null ? null : sig[i]);
+    // (padding with zeros instead would drag the first signal values to 0)
+    const first = macd.findIndex(v => v != null);
+    const sig = first < 0 ? [] : A.ema(macd.slice(first), signal);
+    const signalLine = macd.map((v, i) => v == null ? null : (sig[i - first] ?? null));
     const hist = macd.map((v, i) => (v != null && signalLine[i] != null) ? v - signalLine[i] : null);
     return { macd, signal: signalLine, hist };
   };
@@ -280,6 +286,36 @@
       lower[i] = middle[i] - k * sd;
     }
     return { upper, middle, lower };
+  };
+
+  /**
+   * How a weighted basket actually grew from `startMs`: [{ t, v }].
+   * Each holding starts from its last close on or before the start date and is
+   * then left alone (no rebalancing). Holdings with no price that far back are
+   * left out and the rest scaled up, so a young ETF can't fake a flat line.
+   */
+  A.basketGrowth = function (holdings, histBy, startMs, amount) {
+    const DAY = 86400000;
+    const legs = holdings.map((h) => {
+      const rows = (histBy.get(h.ticker) || [])
+        .map((r) => ({ t: Math.floor(new Date(r.date).getTime() / DAY), p: r.adjClose ?? r.close }))
+        .filter((r) => r.p > 0);
+      if (!rows.length) return null;
+      const s = Math.floor(startMs / DAY);
+      let i = rows.findIndex((r) => r.t > s) - 1;
+      if (i === -2) i = rows.length - 1;                    // every row is older
+      if (i === -1 && rows[0].t - s <= 5) i = 0;            // market was closed on day one
+      return i >= 0 ? { weight: h.weight, rows: rows.slice(i) } : null;
+    }).filter(Boolean);
+    const total = legs.reduce((s, l) => s + l.weight, 0);
+    if (!total) return [];
+    const at = new Map();
+    legs.forEach((l, k) => l.rows.forEach((r) => { if (!at.has(r.t)) at.set(r.t, []); at.get(r.t)[k] = r.p; }));
+    const last = legs.map((l) => l.rows[0].p);
+    return [...at.keys()].sort((a, b) => a - b).map((t) => {
+      at.get(t).forEach((p, k) => { last[k] = p; });        // carry over missing days
+      return { t: t * DAY, v: amount * legs.reduce((s, l, k) => s + (l.weight / total) * (last[k] / l.rows[0].p), 0) };
+    });
   };
 
   // ---------- Weighted aggregate CAGR / sigma from historical per-ticker stats ----------

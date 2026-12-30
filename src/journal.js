@@ -85,7 +85,7 @@
     const d = open({
       id: 'journal-export', width: 760, title: 'Export journal for AI',
       sub: 'Your positions, notes and trade history. Nothing is sent anywhere: copy it or save it, then paste it into any AI you like.',
-      body: `<textarea class="ui-note" id="jr-text" rows="16" readonly style="font-family:var(--font-mono);font-size:12px">${esc(md)}</textarea>
+      body: `<textarea class="ui-note" id="jr-text" rows="16" readonly style="font-family:var(--font-mono);font-size:var(--fs-1);line-height:var(--lh-1)">${esc(md)}</textarea>
         <div class="aq-hint">Trades imported from broker statements are left out.</div>`,
       foot: `<button class="btn ghost" id="jr-json">Save JSON</button><button class="btn ghost" id="jr-md">Save text file</button><button class="btn" id="jr-copy">Copy to clipboard</button>`,
     });

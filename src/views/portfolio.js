@@ -7,6 +7,8 @@
   window.VIEWS = window.VIEWS || {};
 
   let liveSub = null;
+  const VALUE_TF = ['1W', '1M', '3M', '6M', 'YTD', '1Y', 'ALL'];
+  const ALLOC_TF = ['Now', '1M', '3M', '6M', 'YTD', '1Y', '5Y'];
 
   /* ============================================================
      Position merging — when a user buys more shares of a ticker
@@ -147,21 +149,15 @@
       </section>
 
       <!-- BIG CHART — total portfolio value over time (the showpiece) -->
-      <section class="card focal-chart" id="p-chart-card" style="margin-bottom:18px;display:${holdings.length ? 'block' : 'none'}">
+      <section class="card focal-chart" id="p-chart-card" style="margin-bottom:16px;display:${holdings.length ? 'block' : 'none'}">
         <div class="section-head">
           <div>
-            <h2 style="font-size:18px">Portfolio value over time</h2>
+            <h2 style="font-size:var(--fs-3);line-height:var(--lh-3)">Portfolio value over time</h2>
             <div class="sub" id="p-chart-sub">Computed from your holdings × historical closes</div>
           </div>
-          <div class="tf-chips" id="p-tf">
-            <button class="tf-chip" data-tf="1W">1W</button>
-            <button class="tf-chip" data-tf="1M">1M</button>
-            <button class="tf-chip" data-tf="3M">3M</button>
-            <button class="tf-chip active" data-tf="1Y">1Y</button>
-            <button class="tf-chip" data-tf="ALL">ALL</button>
-          </div>
+          ${window.Timeframe.html('p-value', VALUE_TF, '1Y')}
         </div>
-        <div class="chart-wrap" style="height:340px;position:relative">
+        <div class="chart-wrap" style="height:336px;position:relative">
           <canvas id="p-value-chart"></canvas>
         </div>
       </section>
@@ -172,13 +168,13 @@
           <span>Add a holding</span>
           <span class="customize-summary">${holdings.length} holding${holdings.length === 1 ? '' : 's'} tracked</span>
         </summary>
-        <div class="form-row" style="margin-top:14px">
+        <div class="form-row" style="margin-top:16px">
           <div><label>Ticker</label><input id="p-ticker" type="text" placeholder="e.g. AAPL" /></div>
           <div><label>Shares</label><input id="p-shares" type="number" min="0" step="any" placeholder="10" /></div>
           <div><label>Cost basis per share ($)</label><input id="p-cost" type="number" min="0" step="any" placeholder="150.00" /></div>
           <div><label>Purchase date (optional)</label><input id="p-date" type="text" placeholder="YYYY-MM-DD" /></div>
         </div>
-        <div style="margin-top:12px"><button class="btn" id="p-add">Add to portfolio</button></div>
+        <div style="margin-top:16px"><button class="btn" id="p-add">Add to portfolio</button></div>
       </details>
 
       <section class="card" style="margin-bottom:16px;display:none" id="p-summary-card">
@@ -187,7 +183,8 @@
       </section>
 
       <section class="card" style="margin-bottom:16px">
-        <div class="section-head"><div><h2>Holdings</h2><div class="sub">Click a ticker to open technicals</div></div></div>
+        <div class="section-head"><div><h2>Holdings</h2><div class="sub">Click a ticker to open technicals</div></div>
+          <div class="trend-bar"><span class="sub">Trend</span><div id="p-trend-tf"></div></div></div>
         <div id="p-holdings"></div>
       </section>
 
@@ -217,13 +214,13 @@
           </div>
         </div>
 
-        <details class="customize-panel" id="p-opt-form-panel" style="margin-bottom:14px">
+        <details class="customize-panel" id="p-opt-form-panel" style="margin-bottom:16px">
           <summary>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px"><path d="M12 5v14M5 12h14"/></svg>
             <span>Add an option contract</span>
             <span class="customize-summary" id="p-opt-count-sum">no contracts yet</span>
           </summary>
-          <div class="opt-add-grid" style="margin-top:14px">
+          <div class="opt-add-grid" style="margin-top:16px">
             <div><label>Ticker</label><input id="po-ticker" type="text" placeholder="AAPL / RY.TO / RELIANCE.NS" /></div>
             <div>
               <label>Type</label>
@@ -245,14 +242,15 @@
             <div><label>Premium per share</label><input id="po-premium" type="number" min="0" step="any" placeholder="2.45" /></div>
             <div><label>Notes (optional)</label><input id="po-notes" type="text" placeholder="e.g. earnings play" /></div>
           </div>
-          <div style="margin-top:12px"><button class="btn" id="p-opt-add">Add contract</button></div>
+          <div style="margin-top:16px"><button class="btn" id="p-opt-add">Add contract</button></div>
         </details>
 
         <div id="p-opt-list"></div>
       </section>
 
       <section class="card">
-        <div class="section-head"><div><h2>Allocation</h2><div class="sub">By current market value · spreading weight reduces risk through <span data-glossary="diversification">diversification</span></div></div></div>
+        <div class="section-head"><div><h2>Allocation</h2><div class="sub"><span id="p-alloc-sub">By current market value</span> · spreading weight reduces risk through <span data-glossary="diversification">diversification</span></div></div>
+          ${window.Timeframe.html('p-alloc', ALLOC_TF, 'Now')}</div>
         <div class="chart-wrap" style="height:320px"><canvas id="p-alloc"></canvas></div>
       </section>
     `;
@@ -420,7 +418,7 @@
     const countSum = document.getElementById('p-opt-count-sum');
     if (countSum) countSum.textContent = `${opts.length} contract${opts.length === 1 ? '' : 's'} tracked`;
     if (!opts.length) {
-      root.innerHTML = `<div class="empty" style="border:none;padding:20px">No option contracts yet — add one above.</div>`;
+      root.innerHTML = `<div class="empty" style="border:none;padding:24px">No option contracts yet — add one above.</div>`;
       const t = document.getElementById('p-opt-totals');
       if (t) t.style.display = 'none';
       return;
@@ -440,7 +438,7 @@
     } catch {
       // Fall through with empty prices — rows show "—" for live values
     }
-    const marks = await window.OptionsEngine.fetchMarks(opts).catch(() => ({}));
+    const marks = await window.OptionsEngine.fetchMarks(opts);
 
     let totalCost = 0, totalValue = 0, totalPL = 0;
     const rowsHtml = opts.map((o) => {
@@ -662,7 +660,7 @@
           <thead>
             <tr>
               <th>Ticker</th><th>Shares</th><th>Cost basis</th><th>Current price</th>
-              <th class="sparkline-cell">30d trend</th>
+              <th class="sparkline-cell" data-trend-head>1M trend</th>
               <th>Market value</th><th>P&amp;L ($)</th><th>P&amp;L (%)</th><th>Today</th><th></th>
             </tr>
           </thead>
@@ -862,15 +860,10 @@ Continue?`
       refresh(cur);
     }));
 
-    // Async-load sparklines for each holding
-    if (window.UI?.loadSparklineHistory) {
-      window.UI.loadSparklineHistory(tickers, { days: 30 }).then((histBy) => {
-        for (const t of tickers) {
-          const cell = holdingsRoot.querySelector(`[data-spark="${t}"]`);
-          if (cell) cell.innerHTML = window.UI.sparkline(histBy[t] || []);
-        }
-      }).catch(() => {});
-    }
+    window.Timeframe.trend({
+      id: 'hold-trend', attr: 'data-spark', tickers, cells: holdingsRoot,
+      slot: document.getElementById('p-trend-tf'), header: holdingsRoot.querySelector('[data-trend-head]'),
+    });
 
     // Animate hero numbers from 0 → target (fintech-style count-up)
     if (window.UI?.animNumber) {
@@ -880,18 +873,10 @@ Continue?`
       if (hToday)  window.UI.animNumber(hToday, todayGain,  { formatter: (v) => (todayGain >= 0 ? '+' : '') + fmt.usd(v, 0) });
     }
 
-    // Render the portfolio-value chart + wire the timeframe chips. We keep the
-    // chip handlers idempotent so the chart re-renders with cached history when
-    // possible (no need to re-fetch unless we're switching to ALL from a smaller
-    // window, in which case we need 5y of data).
-    renderPortfolioValueChart(holdings, '1Y');
-    document.querySelectorAll('#p-tf .tf-chip').forEach((chip) => {
-      chip.onclick = () => {
-        const tf = chip.dataset.tf;
-        document.querySelectorAll('#p-tf .tf-chip').forEach((c) => c.classList.toggle('active', c === chip));
-        renderPortfolioValueChart(holdings, tf);
-      };
-    });
+    const drawValue = (key) => renderPortfolioValueChart(holdings, key);
+    window.Timeframe.bind(document, 'p-value', drawValue);
+    drawValue(window.Timeframe.current('p-value', VALUE_TF, '1Y'));
+
     holdingsRoot.querySelectorAll('[data-sell]').forEach(btn => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -923,13 +908,9 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
       });
     });
 
-    // Allocation doughnut
-    const grouped = {};
-    rows.forEach(r => { grouped[r.h.ticker] = (grouped[r.h.ticker] || 0) + r.value; });
-    const labels = Object.keys(grouped);
-    const data   = labels.map(k => grouped[k]);
-    const colors = labels.map((_, i) => `hsl(${(i * 47) % 360} 70% 55%)`);
-    ChartingHelpers.doughnut(document.getElementById('p-alloc'), { labels, data, colors });
+    const drawAlloc = (key) => renderAllocation(rows, key);
+    window.Timeframe.bind(document, 'p-alloc', drawAlloc);
+    drawAlloc(window.Timeframe.current('p-alloc', ALLOC_TF, 'Now'));
 
     // Expose to reports
     window.PORTFOLIO_LATEST = { holdings, rows, totalValue, totalCost, totalPL, totalPLPct };
@@ -1028,6 +1009,45 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
     }
   }
 
+  /**
+   * Allocation ring. Past dates answer "how would these same shares have been
+   * weighted back then?", which shows drift: a winner that quietly grew from
+   * 20% to 45% of the portfolio is a risk you never chose.
+   */
+  let _allocRun = 0;
+  async function renderAllocation(rows, tf) {
+    const run = ++_allocRun;
+    const value = {};
+    const missing = [];
+    let label = 'By current market value';
+    if (tf === 'Now') {
+      for (const r of rows) value[r.h.ticker] = (value[r.h.ticker] || 0) + r.value;
+    } else {
+      const days = window.Timeframe.days(tf);
+      const cutoff = window.Timeframe.start(tf);
+      await Promise.all(rows.map(async (r) => {
+        const hist = await _loadHistoricalForChart(r.h.ticker, days + 10);
+        const past = hist.filter((x) => new Date(x.date).getTime() <= cutoff).pop();
+        if (past?.close > 0) value[r.h.ticker] = (value[r.h.ticker] || 0) + past.close * r.h.shares;
+        else missing.push(r.h.ticker);
+      }));
+      label = `Today's shares at their ${fmt.date(cutoff)} prices`
+        + (missing.length ? ` (no price that far back for ${missing.join(', ')})` : '');
+    }
+    const canvas = document.getElementById('p-alloc');
+    if (run !== _allocRun || !canvas) return;
+    document.getElementById('p-alloc-sub').textContent = label;
+    // Colour by position in today's list so a ticker keeps its colour over time
+    const all = [...new Set(rows.map((r) => r.h.ticker))];
+    const labels = all.filter((t) => value[t] > 0);
+    const total = labels.reduce((s, t) => s + value[t], 0);
+    ChartingHelpers.doughnut(canvas, {
+      labels: labels.map((t) => `${t} ${fmt.pct(value[t] / total, 1)}`),
+      data: labels.map((t) => value[t]),
+      colors: labels.map((t) => `hsl(${(all.indexOf(t) * 47) % 360} 70% 55%)`),
+    });
+  }
+
   async function renderPortfolioValueChart(holdings, tf) {
     const card = document.getElementById('p-chart-card');
     const canvas = document.getElementById('p-value-chart');
@@ -1036,9 +1056,7 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
     if (!holdings.length) { card.style.display = 'none'; return; }
     card.style.display = 'block';
 
-    // Convert tf chip to lookback days
-    const TF_DAYS = { '1W': 7, '1M': 31, '3M': 92, '1Y': 366, 'ALL': 5 * 365 };
-    const days = TF_DAYS[tf] || 366;
+    const days = window.Timeframe.days(tf);
 
     if (sub) sub.textContent = 'Loading historical prices…';
 
@@ -1217,7 +1235,7 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
               No reinvestments yet — the next ETF distribution will be added automatically.
             </div>
           ` : `
-            <div style="overflow-x:auto;margin-top:14px">
+            <div style="overflow-x:auto;margin-top:16px">
               <table>
                 <thead><tr>
                   <th>Ex-date</th>
@@ -1241,7 +1259,7 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
                 </tbody>
               </table>
             </div>
-            <div class="sub" style="margin-top:12px;font-size:11px">
+            <div class="sub" style="margin-top:16px;font-size:var(--fs-1);line-height:var(--lh-1)">
               Fill price is the close on each ex-dividend date — used as a proxy for SoFi's actual reinvestment fill. Use the sync button (↻) on the holding row if you want to match SoFi's exact share count.
             </div>
           `}
@@ -1348,7 +1366,7 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
       .reduce((s, t) => s + (Number(t.realized) || 0), 0);
 
     box.innerHTML = `
-      <div class="grid g-4" style="gap:12px;margin-bottom:16px">
+      <div class="grid g-4" style="gap:16px;margin-bottom:16px">
         <div class="stat">
           <div class="k">Total realized</div>
           <div class="v ${total >= 0 ? 'pos' : 'neg'}">${fmt.usd(total, 2)}</div>
@@ -1379,12 +1397,12 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
                 ? (r / ((Number(t.costBasis) || 0) * (Number(t.shares) || 0))) * 100 : 0;
               return `<tr>
                 <td style="white-space:nowrap">${new Date(t.soldAt || 0).toISOString().slice(0, 10)}</td>
-                <td><strong${t.notes ? ` title="${window.UIDialog.esc(t.notes)}"` : ''}>${t.ticker}</strong>${t.closedPosition ? ' <span class="pill" style="font-size:10px">closed</span>' : ''}</td>
+                <td><strong${t.notes ? ` title="${window.UIDialog.esc(t.notes)}"` : ''}>${t.ticker}</strong>${t.closedPosition ? ' <span class="pill" style="font-size:var(--fs-1);line-height:var(--lh-1)">closed</span>' : ''}</td>
                 <td>${t.option ? `${t.option.contracts}× ${t.option.strike} ${t.option.type}${t.option.side === 'short' ? ' (short)' : ''}` : fmt.shares(t.shares)}</td>
                 <td>${fmt.usd(t.costBasis, 2)}</td>
                 <td>${fmt.usd(t.salePrice, 2)}</td>
                 <td>${fmt.usd(t.proceeds, 2)}</td>
-                <td class="${r >= 0 ? 'pos' : 'neg'}">${fmt.usd(r, 2)} <span class="sub" style="font-size:11px">(${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)</span></td>
+                <td class="${r >= 0 ? 'pos' : 'neg'}">${fmt.usd(r, 2)} <span class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1)">(${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)</span></td>
                 <td><button class="btn ghost btn-icon" data-undo-sale="${t.id}" title="Undo this sale — restores the shares to your portfolio">↩</button></td>
               </tr>`;
             }).join('')}
@@ -1471,27 +1489,27 @@ The shares go back into your portfolio at their original ${fmt.usd(t.costBasis, 
           <button class="btn ghost btn-icon" data-close>✕</button>
         </header>
         <div class="aq-body">
-          <div class="form-row" style="margin-bottom:12px">
+          <div class="form-row" style="margin-bottom:16px">
             <div>
               <label>Quantity sold</label>
               <input id="sell-qty" type="number" step="any" min="0" max="${held}" value="${held}"
                      style="font-family:var(--font-mono)" />
-              <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
-                <button class="btn ghost" data-frac="0.25" style="padding:4px 10px;font-size:11.5px">25%</button>
-                <button class="btn ghost" data-frac="0.5"  style="padding:4px 10px;font-size:11.5px">50%</button>
-                <button class="btn ghost" data-frac="1"    style="padding:4px 10px;font-size:11.5px">All</button>
+              <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+                <button class="btn ghost" data-frac="0.25" style="padding:4px 8px;font-size:var(--fs-1);line-height:var(--lh-1)">25%</button>
+                <button class="btn ghost" data-frac="0.5"  style="padding:4px 8px;font-size:var(--fs-1);line-height:var(--lh-1)">50%</button>
+                <button class="btn ghost" data-frac="1"    style="padding:4px 8px;font-size:var(--fs-1);line-height:var(--lh-1)">All</button>
               </div>
             </div>
             <div>
               <label>Sale price per share</label>
               <input id="sell-price" type="number" step="any" min="0" value="${defPrice ? defPrice.toFixed(2) : ''}"
                      style="font-family:var(--font-mono)" />
-              <div class="sub" style="font-size:11px;margin-top:6px">
+              <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:8px">
                 ${marketPrice > 0 ? `Prefilled with the current market price (${fmt.usd(marketPrice, 2)}). Change it to your actual fill.` : 'Enter the price you actually sold at.'}
               </div>
             </div>
           </div>
-          <div class="form-row" style="margin-bottom:12px">
+          <div class="form-row" style="margin-bottom:16px">
             <div>
               <label>Sale date</label>
               <input id="sell-date" type="date" value="${today}" max="${today}" />
@@ -1502,10 +1520,10 @@ The shares go back into your portfolio at their original ${fmt.usd(t.costBasis, 
             </div>
           </div>
 
-          <div id="sell-preview" style="padding:14px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--border-soft);margin-bottom:6px"></div>
-          <div class="sub" id="sell-warn" style="font-size:12px;min-height:16px;color:var(--red-2)"></div>
+          <div id="sell-preview" style="padding:16px;border-radius:8px;background:var(--glass-2);border:1px solid var(--border-soft);margin-bottom:8px"></div>
+          <div class="sub" id="sell-warn" style="font-size:var(--fs-1);line-height:var(--lh-1);min-height:16px;color:var(--red-2)"></div>
         </div>
-        <footer style="display:flex;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:1px solid var(--border-soft)">
+        <footer style="display:flex;justify-content:flex-end;gap:8px;padding:16px 24px;border-top:1px solid var(--border-soft)">
           <button class="btn ghost" data-close>Cancel</button>
           <button class="btn" id="sell-confirm">Record sale</button>
         </footer>
@@ -1548,20 +1566,20 @@ The shares go back into your portfolio at their original ${fmt.usd(t.costBasis, 
 
       const cls = realized >= 0 ? 'pos' : 'neg';
       prevEl.innerHTML = `
-        <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:13px">
+        <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:var(--fs-2);line-height:var(--lh-2)">
           <span class="sub">Gross proceeds</span><span>${fmt.usd(qty * price, 2)}</span>
         </div>
-        ${fee > 0 ? `<div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:13px">
+        ${fee > 0 ? `<div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:var(--fs-2);line-height:var(--lh-2)">
           <span class="sub">Less fees</span><span>−${fmt.usd(fee, 2)}</span>
         </div>` : ''}
-        <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:13px">
+        <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:var(--fs-2);line-height:var(--lh-2)">
           <span class="sub">Cost basis of shares sold</span><span>−${fmt.usd(costOfSold, 2)}</span>
         </div>
         <div style="display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border-soft);font-weight:700">
           <span>Realized ${realized >= 0 ? 'gain' : 'loss'}</span>
           <span class="${cls}">${fmt.usd(realized, 2)} (${pctGain >= 0 ? '+' : ''}${pctGain.toFixed(2)}%)</span>
         </div>
-        <div class="sub" style="font-size:11.5px;margin-top:8px">
+        <div class="sub" style="font-size:var(--fs-1);line-height:var(--lh-1);margin-top:8px">
           ${remaining > 1e-9
             ? `${fmt.shares(remaining)} shares will remain, still at ${fmt.usd(basis, 2)} average cost.`
             : 'This closes the position entirely — the row will be removed from your holdings.'}

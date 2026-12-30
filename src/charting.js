@@ -52,7 +52,7 @@
       bodyColor: '#d4dbeb',
       bodyFont: { size: 12 },
       footerColor: '#8893ae',
-      footerFont: { size: 11, weight: '500' },
+      footerFont: { size: 12, weight: '500' },
       padding: 10,
       cornerRadius: 10,
       borderColor: 'rgba(0, 212, 255, 0.4)',
@@ -172,7 +172,7 @@
   };
 
   // Candlestick / OHLC chart (from chartjs-chart-financial)
-  C.candlestick = (canvas, { ohlc, overlays = [], options = {} }) => {
+  C.candlestick = (canvas, { ohlc, overlays = [], unit = 'month', options = {} }) => {
     if (canvas._chart) canvas._chart.destroy();
     const datasets = [
       {
@@ -191,7 +191,9 @@
         title: (ctxs) => {
           const ts = ctxs[0]?.raw?.x ?? ctxs[0]?.parsed?.x;
           if (!ts) return '';
-          return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+          return unit === 'hour'
+            ? new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+            : new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
         },
         label: (ctx) => {
           if (ctx.dataset?.type === 'candlestick' || ctx.dataset?.label === 'Price') {
@@ -223,7 +225,7 @@
           ...(options.plugins || {}),
         },
         scales: {
-          x: { type: 'timeseries', time: { unit: 'month' }, ticks: { color: palette.axis }, grid: { color: palette.grid } },
+          x: { type: 'timeseries', time: { unit }, ticks: { color: palette.axis }, grid: { color: palette.grid } },
           y: { ticks: { color: palette.axis, callback: (v) => _curSym() + Number(v).toFixed(0) }, grid: { color: palette.grid } },
         },
         interaction: { intersect: false, mode: 'index' },

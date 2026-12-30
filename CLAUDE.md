@@ -47,6 +47,7 @@ Check financial maths against known textbook values with `.toBeCloseTo(value, 2)
 
 1. Set the version in `package.json` and `package-lock.json`; update `CHANGELOG.md` and `release-notes.md`.
 2. Run `npm run test:coverage`.
-3. Run `npm run release:win`, then commit and push within 2 hours. The push builds the Mac version and adds it to the same release.
+3. Run `npm run release:win`, then commit and push within 2 hours. The push builds the Mac version and adds it to the same release. If the build starts too late, start "Build Mac" by hand from the Actions tab (Run workflow); that has no time limit.
+4. Edit the release on GitHub and paste in `release-notes.md`. electron-builder only puts the notes in `latest.yml`, for the updater; it doesn't add them to the release page.
 
 Don't use `ship:win` if the version is already set: it raises it again and replaces the notes.

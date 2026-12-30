@@ -108,6 +108,11 @@ jobs:
           # Skip code-signing & notarization (unsigned build — user does
           # right-click → Open on first launch).
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          # electron-builder won't add files to a release older than 2 hours.
+          # A run started by hand may, for when GitHub's queue is slow. Pushes
+          # may not, so a push without a version bump can't replace the .dmg of
+          # an old release.
+          EP_GH_IGNORE_TIME: ${{ github.event_name == 'workflow_dispatch' }}
         run: npm run release:mac
 
       - name: Upload .dmg as a workflow artifact

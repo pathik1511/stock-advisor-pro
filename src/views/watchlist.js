@@ -280,7 +280,7 @@
       }
       if (chgEl && !isNaN(base) && base > 0) {
         const pct = (tick.price - base) / base;
-        chgEl.textContent = fmt.change(pct);
+        chgEl.textContent = fmt.change(pct * 100);
         chgEl.classList.remove('pos', 'neg');
         chgEl.classList.add(pct >= 0 ? 'pos' : 'neg');
       }

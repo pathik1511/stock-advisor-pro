@@ -156,65 +156,6 @@
     return round1(intrinsic + timeValue);
   }
 
-  // ---------- Payoff math ----------
-
-  function legPayoffPerShare(leg, S) {
-    if (leg.kind === 'stock') {
-      const sign = leg.side === 'short' ? -1 : 1;
-      return sign * (S - Number(leg.costBasis || 0));
-    }
-    const strike  = Number(leg.strike);
-    const premium = Number(leg.premium);
-    const isCall  = leg.type === 'call';
-    const intrinsic = isCall ? Math.max(0, S - strike) : Math.max(0, strike - S);
-    const sign = leg.side === 'short' ? -1 : 1;
-    return sign * (intrinsic - premium);
-  }
-
-  /** Total dollar payoff for the strategy at underlying price S. */
-  function strategyPayoff(legs, S) {
-    let total = 0;
-    for (const leg of legs) {
-      const perShare = legPayoffPerShare(leg, S);
-      const multiplier = leg.kind === 'stock'
-        ? Number(leg.shares || 0)
-        : Number(leg.contracts || 0) * SHARES_PER_CONTRACT;
-      total += perShare * multiplier;
-    }
-    return total;
-  }
-
-  /** Net premium / debit — what you pay (negative) or collect (positive) upfront. */
-  function netPremium(legs) {
-    let net = 0;
-    for (const leg of legs) {
-      if (leg.kind !== 'option') continue;
-      const sign = leg.side === 'short' ? +1 : -1; // shorts collect, longs pay
-      net += sign * Number(leg.premium || 0) * Number(leg.contracts || 0) * SHARES_PER_CONTRACT;
-    }
-    return net;
-  }
-
-  /** Find break-even prices by scanning the payoff curve for sign changes. */
-  function findBreakevens(legs, lo, hi) {
-    const STEP = (hi - lo) / 400;
-    const points = [];
-    let prevP = strategyPayoff(legs, lo);
-    let prevS = lo;
-    for (let S = lo + STEP; S <= hi; S += STEP) {
-      const p = strategyPayoff(legs, S);
-      if ((prevP <= 0 && p > 0) || (prevP >= 0 && p < 0)) {
-        // Linear interpolate to zero
-        const t = prevP / (prevP - p);
-        const be = prevS + t * (S - prevS);
-        points.push(be);
-      }
-      prevP = p;
-      prevS = S;
-    }
-    return points;
-  }
-
   // ---------- View state ----------
   let _legs = [];
   let _ticker = '';
@@ -253,10 +194,12 @@
   async function render(root) {
     root.innerHTML = `
       <div class="opt-tabs">
-        <button class="opt-tab active" data-opt-tab="sim">📊 Strategy Simulator</button>
-        <button class="opt-tab" data-opt-tab="paper">💵 Paper Trading Account</button>
+        <button class="opt-tab active" data-opt-tab="sim">Simulator</button>
+        <button class="opt-tab" data-opt-tab="chain">Chain</button>
+        <button class="opt-tab" data-opt-tab="paper">Paper account</button>
       </div>
       <div id="opt-tab-sim">${viewHtml()}</div>
+      <div id="opt-tab-chain" style="display:none"></div>
       <div id="opt-tab-paper" style="display:none"></div>
     `;
     // Wire tab switching
@@ -264,9 +207,11 @@
       btn.addEventListener('click', async () => {
         const which = btn.dataset.optTab;
         root.querySelectorAll('.opt-tab').forEach((b) => b.classList.toggle('active', b === btn));
-        document.getElementById('opt-tab-sim').style.display   = which === 'sim'   ? 'block' : 'none';
-        document.getElementById('opt-tab-paper').style.display = which === 'paper' ? 'block' : 'none';
-        if (which === 'paper') await renderPaperAccount();
+        for (const t of ['sim', 'chain', 'paper']) {
+          document.getElementById('opt-tab-' + t).style.display = which === t ? 'block' : 'none';
+        }
+        if (which === 'paper') await window.PaperAccountView.render();
+        if (which === 'chain') await renderChainTab();
       });
     });
 
@@ -286,363 +231,36 @@
     await loadSpotAndBuild(defaultTicker, 'long_call');
   }
 
-  /* ============================================================
-     PAPER ACCOUNT — virtual money options paper trading.
-     Tab contents are rendered lazily on first switch.
-     ============================================================ */
-  /**
-   * Look up a live mark for each open position from its option chain.
-   *
-   * Yahoo's chain endpoint returns one expiry at a time, so positions are
-   * grouped by (ticker, expiry) and each group costs one request. Chains are
-   * only fetched once per group even if several legs of a spread share them.
-   *
-   * Returns { [positionId]: markPerShare }. Positions whose contract can't be
-   * found are simply omitted, which leaves markToMarket to fall back to
-   * intrinsic value for those.
-   */
-  async function fetchChainMarks(positions) {
-    const marks = {};
-    if (!Array.isArray(positions) || !positions.length) return marks;
-    if (typeof window.api?.options !== 'function') return marks;
-
-    // Calendar day (UTC) for a ms timestamp — the only reliable way to line
-    // our stored expiry up with Yahoo's.
-    //
-    // Positions store expiry at NOON UTC (paper-account's _normalizeExpiry
-    // uses Date.UTC(y, m-1, d, 12, 0, 0)), while Yahoo's expirationDates are
-    // at MIDNIGHT UTC. Passing our raw timestamp therefore matches nothing,
-    // and Yahoo quietly returns its default nearest expiry instead of the one
-    // asked for — which is why every lookup missed and marks fell back to
-    // intrinsic value. Compare by calendar day and use Yahoo's own timestamp.
-    const dayOf = (ms) => {
-      const d = new Date(ms);
-      return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : null;
-    };
-
-    const byTicker = new Map();
-    for (const p of positions) {
-      const ms = typeof p.expiry === 'number' ? p.expiry : Date.parse(p.expiry);
-      const day = dayOf(ms);
-      if (!day) continue;
-      if (!byTicker.has(p.ticker)) byTicker.set(p.ticker, []);
-      byTicker.get(p.ticker).push({ pos: p, day });
-    }
-
-    const readChain = (chain) => ({
-      calls: chain?.calls || chain?.options?.[0]?.calls || [],
-      puts:  chain?.puts  || chain?.options?.[0]?.puts  || [],
-    });
-
-    const markFrom = (contract) => {
-      const bid = Number(contract.bid);
-      const ask = Number(contract.ask);
-      if (Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask > 0) {
-        return (bid + ask) / 2;                    // mid-quote: best estimate
-      }
-      if (Number.isFinite(contract.lastPrice) && contract.lastPrice > 0) {
-        return Number(contract.lastPrice);         // stale, but better than zero
-      }
-      return null;
-    };
-
-    const applyLegs = (legs, chain) => {
-      const { calls, puts } = readChain(chain);
-      for (const { pos } of legs) {
-        const side = pos.type === 'put' ? puts : calls;
-        // Tolerance on the strike — these arrive as floats and 290 can come
-        // back as 289.99999999.
-        const c = side.find((x) => Math.abs(Number(x.strike) - Number(pos.strike)) < 0.01);
-        if (!c) continue;
-        const mark = markFrom(c);
-        if (mark != null) marks[pos.id] = mark;
-      }
-    };
-
-    await Promise.all([...byTicker.entries()].map(async ([ticker, legs]) => {
-      // One unscoped call gets both the default chain and the list of real
-      // expiration timestamps.
-      let base;
-      try {
-        base = await window.api.options(ticker);
-      } catch {
-        return;   // leave these legs to the intrinsic fallback
-      }
-      if (!base) return;
-
-      const expiries = Array.isArray(base.expirationDates) ? base.expirationDates : [];
-      const dayToUnix = new Map();
-      for (const unix of expiries) {
-        const day = dayOf(Number(unix) * 1000);
-        if (day && !dayToUnix.has(day)) dayToUnix.set(day, Number(unix));
-      }
-
-      const baseDay = dayOf((base.options?.[0]?.expirationDate || 0) * 1000);
-
-      // Group this ticker's legs by the expiry day they need.
-      const needed = new Map();
-      for (const leg of legs) {
-        if (!needed.has(leg.day)) needed.set(leg.day, []);
-        needed.get(leg.day).push(leg);
-      }
-
-      await Promise.all([...needed.entries()].map(async ([day, dayLegs]) => {
-        if (day === baseDay) { applyLegs(dayLegs, base); return; }  // already have it
-        const unix = dayToUnix.get(day);
-        if (!unix) return;      // this expiry isn't listed — intrinsic fallback
-        try {
-          const chain = await window.api.options(ticker, unix);
-          if (chain) applyLegs(dayLegs, chain);
-        } catch { /* intrinsic fallback */ }
-      }));
-    }));
-
-    return marks;
-  }
-
-  async function renderPaperAccount() {
-    const root = document.getElementById('opt-tab-paper');
-    if (!root) return;
-    const region = window.UI?.getRegion?.() || { key: 'US', currencySymbol: '$', label: 'US' };
-    const account = await window.PaperAccount.getAccount(region.key);
-
-    // Live mark-to-market.
-    //
-    // Underlying price alone only gives intrinsic value, which marks every
-    // out-of-the-money option to zero — a position with real time value left
-    // shows as a 100% loss. So pull the actual option chain and use the
-    // bid/ask midpoint as the mark, falling back to last traded price, and
-    // only falling back to intrinsic when the chain can't be fetched.
-    const tickers = [...new Set(account.positions.map((p) => p.ticker))];
-    let priceByT = {};
-    if (tickers.length) {
-      try {
-        const quotes = await window.dataLayer.getQuotes(tickers);
-        priceByT = Object.fromEntries(quotes.map((q) => [q.symbol, q.regularMarketPrice]));
-      } catch {}
-
-      const explicitMarks = await fetchChainMarks(account.positions);
-      try {
-        await window.PaperAccount.markToMarket(region.key, priceByT, explicitMarks);
-      } catch {}
-    }
-    const fresh = await window.PaperAccount.getAccount(region.key);
-    const perf = window.PaperAccount.performance(fresh);
-    const sym = region.currencySymbol;
-    const fmtUsd = (v, d = 2) =>
-      (typeof window.fmt?.usd === 'function' ? window.fmt.usd(v, d) : `${sym}${Number(v).toFixed(d)}`);
-    const fmtPct = (v) =>
-      (typeof window.fmt?.pct === 'function' ? window.fmt.pct(v) : `${(v * 100).toFixed(2)}%`);
-
-    const fmtExp = (e) => {
-      const ms = (typeof e === 'number' ? e : Date.parse(e));
-      return Number.isFinite(ms) ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
-    };
-    const dte = (e) => {
-      const ms = (typeof e === 'number' ? e : Date.parse(e));
-      if (!Number.isFinite(ms)) return null;
-      return Math.ceil((ms - Date.now()) / 86_400_000);
-    };
-
-    const equityClass = perf.totalReturn >= 0 ? 'pos' : 'neg';
-
+  /** Chain tab: pick any ticker here instead of going through Technicals. */
+  async function renderChainTab() {
+    const root = document.getElementById('opt-tab-chain');
+    const esc = window.UIDialog.esc;
+    const [pf, wl] = await Promise.all([
+      window.UI.regionStoreGet('portfolio', []), window.UI.regionStoreGet('watchlist', [])]);
+    const quick = [...new Set([...(pf || []), ...(wl || [])].map((x) => x.ticker || x.symbol).filter(Boolean))].slice(0, 14);
     root.innerHTML = `
-      <!-- Cash + performance hero -->
-      <section class="paper-hero">
-        <div class="paper-hero-main">
-          <div class="paper-hero-label">Account equity (cash + open positions)</div>
-          <div class="paper-hero-value">${fmtUsd(perf.equity, 0)}</div>
-          <div class="paper-hero-change ${equityClass}">
-            ${perf.totalReturn >= 0 ? '↑' : '↓'}
-            ${perf.totalReturn >= 0 ? '+' : ''}${fmtUsd(perf.totalReturn, 0)}
-            (${fmtPct(perf.totalReturnPct)})
-            <span class="sub">since ${new Date(fresh.openedAt).toLocaleDateString()}</span>
-          </div>
-        </div>
-        <div class="paper-hero-stats">
-          <div class="paper-hero-stat"><div class="l">Cash available</div><div class="v">${fmtUsd(fresh.cash, 2)}</div></div>
-          <div class="paper-hero-stat"><div class="l">Open positions</div><div class="v">${perf.tradesOpen}</div></div>
-          <div class="paper-hero-stat"><div class="l">Closed trades</div><div class="v">${perf.tradesClosed}</div></div>
-          <div class="paper-hero-stat"><div class="l">Win rate</div><div class="v">${perf.tradesClosed > 0 ? (perf.winRate * 100).toFixed(0) + '%' : '—'}</div></div>
-        </div>
-      </section>
-
-      <!-- Open positions -->
-      <section class="card" style="margin-bottom:16px">
+      <section class="card" style="margin:18px 0 16px">
         <div class="section-head">
-          <div>
-            <h2>Open positions</h2>
-            <div class="sub">Marks come from the live option chain — the bid/ask midpoint, or last traded price if there's no two-sided quote. If the chain can't be reached, it falls back to intrinsic value at the current underlying price.</div>
-          </div>
-          <button class="btn ghost" id="pa-refresh">Refresh marks</button>
+          <div><h2>Options chain</h2><div class="sub">Type a ticker, or pick one you hold or watch.</div></div>
+          <form id="oc-form" style="display:flex;gap:8px">
+            <input id="oc-ticker" type="text" value="${esc(_ticker)}" placeholder="AAPL" aria-label="Ticker" style="width:130px;padding:8px 10px" />
+            <button class="btn">Show options</button>
+          </form>
         </div>
-        <div id="pa-open-body" style="overflow-x:auto"></div>
-      </section>
-
-      <!-- Trade history -->
-      <section class="card" style="margin-bottom:16px">
-        <div class="section-head">
-          <div>
-            <h2>Trade history</h2>
-            <div class="sub">All closed positions, newest first.</div>
-          </div>
-          ${perf.biggestWin || perf.biggestLoss ? `
-            <div class="paper-extremes">
-              ${perf.biggestWin ? `<span class="paper-extreme pos">Best: +${fmtUsd(perf.biggestWin.pl, 0)} on ${perf.biggestWin.ticker}</span>` : ''}
-              ${perf.biggestLoss ? `<span class="paper-extreme neg">Worst: ${fmtUsd(perf.biggestLoss.pl, 0)} on ${perf.biggestLoss.ticker}</span>` : ''}
-            </div>
-          ` : ''}
-        </div>
-        <div id="pa-hist-body" style="overflow-x:auto"></div>
-      </section>
-
-      <!-- Account controls -->
-      <section class="card">
-        <div class="section-head">
-          <div>
-            <h2>Account controls</h2>
-            <div class="sub">Reset wipes all open positions + history and gives you a fresh starting balance.</div>
-          </div>
-        </div>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-          <label class="sub" style="font-size:11px">Starting cash:</label>
-          <input id="pa-starting" type="number" step="1000" min="1000" value="${fresh.startingCash}" style="width:120px;padding:8px 10px" />
-          <button class="btn ghost" id="pa-reset">Reset account</button>
-        </div>
-      </section>
-    `;
-
-    renderOpenPositions(fresh);
-    renderHistory(fresh);
-
-    document.getElementById('pa-refresh').addEventListener('click', () => renderPaperAccount());
-    document.getElementById('pa-reset').addEventListener('click', async () => {
-      const startVal = Number(document.getElementById('pa-starting').value) || window.PaperAccount.DEFAULT_STARTING_CASH;
-      if (!confirm(`Reset paper account?\n\nAll ${fresh.positions.length} open positions and ${fresh.history.length} closed trades will be wiped. New starting cash: ${fmtUsd(startVal, 0)}.\n\nContinue?`)) return;
-      await window.PaperAccount.resetAccount(region.key, startVal);
-      toast(`Paper account reset to ${fmtUsd(startVal, 0)}`, 'success');
-      await renderPaperAccount();
-    });
-  }
-
-  function renderOpenPositions(account) {
-    const root = document.getElementById('pa-open-body');
-    if (!root) return;
-    const region = window.UI?.getRegion?.() || { currencySymbol: '$' };
-    const sym = region.currencySymbol;
-    const fmtUsd = (v, d = 2) =>
-      (typeof window.fmt?.usd === 'function' ? window.fmt.usd(v, d) : `${sym}${Number(v).toFixed(d)}`);
-    const fmtPct = (v) =>
-      (typeof window.fmt?.pct === 'function' ? window.fmt.pct(v) : `${(v * 100).toFixed(2)}%`);
-    if (!account.positions.length) {
-      root.innerHTML = `<div class="empty" style="border:none;padding:20px">No open positions. Find a contract on the Technicals → Options chain panel and click the 💵 button to paper-trade it.</div>`;
-      return;
-    }
-    const fmtExp = (e) => {
-      const ms = (typeof e === 'number' ? e : Date.parse(e));
-      return Number.isFinite(ms) ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+        ${quick.length ? `<div class="oc-quick">${quick.map((t) => `<button class="pill" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+        <div id="oc-body"></div>
+      </section>`;
+    const show = (t) => {
+      t = (t || '').toUpperCase().trim();
+      if (!t) return;
+      document.getElementById('oc-ticker').value = t;
+      root.querySelectorAll('[data-t]').forEach((b) => b.classList.toggle('blue', b.dataset.t === t));
+      window.OptionsChainView.render(document.getElementById('oc-body'), t);
     };
-    const dte = (e) => {
-      const ms = (typeof e === 'number' ? e : Date.parse(e));
-      return Number.isFinite(ms) ? Math.ceil((ms - Date.now()) / 86_400_000) : null;
-    };
-    root.innerHTML = `
-      <table>
-        <thead><tr>
-          <th>Ticker</th><th>Type</th><th>Side</th><th>Strike</th><th>#</th>
-          <th>Open price</th><th>Current mark</th><th>Expires</th><th>DTE</th>
-          <th>Unrealized P&amp;L</th><th></th>
-        </tr></thead>
-        <tbody>
-          ${account.positions.map((p) => {
-            const u = window.PaperAccount.unrealizedPnL(p);
-            const cls = u.pl >= 0 ? 'pos' : 'neg';
-            const d = dte(p.expiry);
-            const dteCls = d != null && d < 0 ? 'expired' : d != null && d <= 7 ? 'urgent' : '';
-            return `
-              <tr data-id="${p.id}">
-                <td><strong>${p.ticker}</strong></td>
-                <td>${p.type === 'call' ? '<span class="pill blue">CALL</span>' : '<span class="pill purple">PUT</span>'}</td>
-                <td>${p.side === 'long' ? '<span class="pill green">LONG</span>' : '<span class="pill red">SHORT</span>'}</td>
-                <td>${fmtUsd(p.strike, 2)}</td>
-                <td>${p.contracts}</td>
-                <td>${fmtUsd(p.openPrice, 2)}</td>
-                <td>${fmtUsd(p.currentMark || 0, 2)}</td>
-                <td>${fmtExp(p.expiry)}</td>
-                <td class="opt-dte ${dteCls}">${d != null ? (d < 0 ? 'EXPIRED' : `${d}d`) : '—'}</td>
-                <td class="${cls}"><strong>${u.pl >= 0 ? '+' : ''}${fmtUsd(u.pl, 2)}</strong> <small>${fmtPct(u.plPct)}</small></td>
-                <td><button class="btn ghost btn-icon" data-close-pp="${p.id}" title="Close at current mark">Close</button></td>
-              </tr>
-            `;
-          }).join('')}
-        </tbody>
-      </table>
-    `;
-    // Wire close buttons
-    root.querySelectorAll('[data-close-pp]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const id = btn.dataset.closePp;
-        const p = account.positions.find((x) => x.id === id);
-        if (!p) return;
-        const region = window.UI?.getRegion?.()?.key || 'US';
-        const closePrice = Number(prompt(`Close ${p.contracts}× ${p.ticker} ${p.type.toUpperCase()} ${p.strike} at what price per share?\n\nCurrent mark: ${fmtUsd(p.currentMark || 0, 2)}`, String(p.currentMark || 0)));
-        if (!Number.isFinite(closePrice)) return;
-        const res = await window.PaperAccount.closePosition(region, id, closePrice, 'manual');
-        if (res.ok) {
-          toast(`Closed ${p.ticker} — P&L: ${res.closed.pl >= 0 ? '+' : ''}${fmtUsd(res.closed.pl, 2)}`, res.closed.pl >= 0 ? 'success' : 'info');
-          await renderPaperAccount();
-        } else {
-          toast('Close failed: ' + res.error, 'error');
-        }
-      });
-    });
+    document.getElementById('oc-form').addEventListener('submit', (e) => { e.preventDefault(); show(document.getElementById('oc-ticker').value); });
+    root.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => show(b.dataset.t)));
+    show(_ticker || quick[0] || 'AAPL');
   }
-
-  function renderHistory(account) {
-    const root = document.getElementById('pa-hist-body');
-    if (!root) return;
-    const region = window.UI?.getRegion?.() || { currencySymbol: '$' };
-    const sym = region.currencySymbol;
-    const fmtUsd = (v, d = 2) =>
-      (typeof window.fmt?.usd === 'function' ? window.fmt.usd(v, d) : `${sym}${Number(v).toFixed(d)}`);
-    const fmtPct = (v) =>
-      (typeof window.fmt?.pct === 'function' ? window.fmt.pct(v) : `${(v * 100).toFixed(2)}%`);
-    if (!account.history.length) {
-      root.innerHTML = `<div class="empty" style="border:none;padding:20px">No closed trades yet.</div>`;
-      return;
-    }
-    const fmtDate = (ms) => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    root.innerHTML = `
-      <table>
-        <thead><tr>
-          <th>Closed</th><th>Ticker</th><th>Type</th><th>Side</th><th>Strike</th>
-          <th>#</th><th>Open</th><th>Close</th><th>Reason</th><th>P&amp;L</th>
-        </tr></thead>
-        <tbody>
-          ${account.history.map((h) => {
-            const cls = h.pl >= 0 ? 'pos' : 'neg';
-            return `
-              <tr>
-                <td><span class="sub">${fmtDate(h.closedAt)}</span></td>
-                <td><strong>${h.ticker}</strong></td>
-                <td>${h.type === 'call' ? '<span class="pill blue">CALL</span>' : '<span class="pill purple">PUT</span>'}</td>
-                <td>${h.side === 'long' ? '<span class="pill green">LONG</span>' : '<span class="pill red">SHORT</span>'}</td>
-                <td>${fmtUsd(h.strike, 2)}</td>
-                <td>${h.contracts}</td>
-                <td>${fmtUsd(h.openPrice, 2)}</td>
-                <td>${fmtUsd(h.closePrice, 2)}</td>
-                <td><span class="sub">${h.reason === 'expired' ? 'expired' : 'manual'}</span></td>
-                <td class="${cls}"><strong>${h.pl >= 0 ? '+' : ''}${fmtUsd(h.pl, 2)}</strong> <small>${fmtPct(h.plPct)}</small></td>
-              </tr>
-            `;
-          }).join('')}
-        </tbody>
-      </table>
-    `;
-  }
-
-  // Expose so the chain's paper-trade button can refresh this view if open
-  window.refreshPaperAccount = renderPaperAccount;
 
   function viewHtml() {
     const region = window.UI?.getRegion?.() || { currencySymbol: '$', label: 'US' };
@@ -767,7 +385,7 @@
             <button class="btn ghost" id="os-load">Load spot price</button>
             <span class="sub" id="os-spot-display">Spot: —</span>
             <label class="sub" style="font-size:11px;margin-left:10px">Expiry</label>
-            <input id="os-expiry" type="date" style="width:170px;padding:8px 10px" />
+            <select id="os-expiry" style="width:190px;padding:8px 10px"></select>
           </div>
         </div>
         <div id="os-legs-wrap" style="overflow-x:auto">
@@ -775,7 +393,7 @@
             <thead>
               <tr>
                 <th>Leg</th><th>Side</th><th>Type</th><th>Strike</th>
-                <th>Premium/sh</th><th>Contracts</th><th></th>
+                <th>Premium/sh</th><th>Contracts</th><th>Live quote</th><th></th>
               </tr>
             </thead>
             <tbody id="os-legs-body"></tbody>
@@ -867,6 +485,15 @@
       }
       renderPayoff();
     });
+    // Once a strike, type or side is settled, refill the live premium for it.
+    body.addEventListener('change', (e) => {
+      const leg = _legs[parseInt(e.target.closest('tr[data-idx]')?.dataset.idx)];
+      if (!leg || leg.kind === 'stock' || !['strike', 'type'].includes(e.target.dataset.f)) return;
+      const mark = window.OptionsEngine.markOf(legContract(leg));
+      if (mark != null) leg.premium = Number(mark.toFixed(2));
+      renderLegsTable();
+      renderPayoff();
+    });
     body.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-rm]');
       if (!btn) return;
@@ -937,6 +564,8 @@
       // Apply legs + render
       _ticker = ticker;
       _legs = Array.isArray(res.legs) ? res.legs : [];
+      // Move the suggestion onto strikes and prices that really exist.
+      await syncToChain(_legs.find((l) => l.expiry)?.expiry || _expiry);
       // The form's "Strategy name" / "Blurb" hero — we override since this is custom
       const titleEl = document.getElementById('os-strat-title');
       const blurbEl = document.getElementById('os-strat-blurb');
@@ -997,16 +626,70 @@
 
     document.getElementById('os-execute')?.addEventListener('click', openExecuteConfirm);
 
-    const expEl = document.getElementById('os-expiry');
-    if (expEl) {
-      expEl.value = _expiry;
-      expEl.min = new Date().toISOString().slice(0, 10);   // no past expiries
-      expEl.addEventListener('change', () => {
-        _expiry = expEl.value || defaultExpiry();
-        if (!expEl.value) expEl.value = _expiry;
-        syncExecuteButton();
-      });
+    fillExpiries([]);
+    document.getElementById('os-expiry').addEventListener('change', async (e) => {
+      _legs.forEach((l) => { delete l.expiry; });    // the picker applies to every leg
+      await syncToChain(e.target.value);
+      renderLegsTable();
+      renderPayoff();
+    });
+  }
+
+  // ---------- Live chain ----------
+  // Template strikes ("5% above the price") often don't exist, and a contract
+  // that doesn't exist can never be priced, closed or rolled. So every leg is
+  // moved to the nearest listed strike and filled at its live price.
+  let _chains = new Map();   // expiry day -> chain
+  let _syncRun = 0;
+
+  const legContract = (leg) => {
+    const chain = _chains.get(legExpiry(leg));
+    return chain ? window.OptionsEngine.findContract(chain, leg.type, leg.strike) : null;
+  };
+
+  function fillExpiries(expirations) {
+    const sel = document.getElementById('os-expiry');
+    if (!sel) return;
+    const today = window.OptionsEngine.dayOf(Date.now());
+    let days = expirations.map((e) => e.day).filter((d) => d >= today);
+    if (!days.length) days = [_expiry];
+    sel.innerHTML = days.map((d) => `<option value="${d}" ${d === _expiry ? 'selected' : ''}>${window.OptionsEngine.fmtDay(Date.parse(d))}</option>`).join('');
+  }
+
+  /** Point the builder at the listed expiry nearest `wanted` and reprice legs. */
+  async function syncToChain(wanted) {
+    const E = window.OptionsEngine, run = ++_syncRun, ticker = _ticker;
+    const nearest = (days, d) => days.reduce((b, x) => (Math.abs(Date.parse(x) - Date.parse(d)) < Math.abs(Date.parse(b) - Date.parse(d)) ? x : b), days[0]);
+    const base = await E.loadChain(ticker).catch(() => null);
+    if (run !== _syncRun) return;
+    _chains = new Map();
+    const today = E.dayOf(Date.now());
+    const days = (base?.expirations || []).map((e) => e.day).filter((d) => d > today);
+    if (!days.length) { _expiry = wanted || defaultExpiry(); fillExpiries([]); return; }
+
+    _expiry = nearest(days, wanted || defaultExpiry());
+    for (const l of _legs) if (l.expiry) l.expiry = nearest(days, l.expiry);
+    const need = [...new Set([_expiry, ..._legs.filter((l) => l.kind !== 'stock').map(legExpiry)])];
+    const loaded = await Promise.all(need.map((d) => E.loadChain(ticker, d).catch(() => null)));
+    if (run !== _syncRun) return;
+    need.forEach((d, i) => { if (loaded[i]) _chains.set(d, loaded[i]); });
+
+    const used = new Set();
+    for (const leg of _legs) {
+      if (leg.kind === 'stock') continue;
+      const chain = _chains.get(legExpiry(leg));
+      const ks = (chain ? (leg.type === 'put' ? chain.puts : chain.calls) : []).map((c) => Number(c.strike)).sort((a, b) => a - b);
+      if (!ks.length) continue;
+      let i = ks.reduce((b, k, n) => (Math.abs(k - leg.strike) < Math.abs(ks[b] - leg.strike) ? n : b), 0);
+      // Two legs of a spread must not land on the same strike.
+      const key = () => `${leg.type}|${legExpiry(leg)}|${ks[i]}`, step = leg.type === 'put' ? -1 : 1;
+      while (used.has(key()) && ks[i + step] != null) i += step;
+      used.add(key());
+      leg.strike = ks[i];
+      const mark = E.markOf(E.findContract(chain, leg.type, ks[i]));
+      if (mark != null) leg.premium = Number(mark.toFixed(2));
     }
+    fillExpiries(base.expirations.filter((e) => e.day > today));
   }
 
   /** Enable Execute only when there's something executable on the table. */
@@ -1015,25 +698,13 @@
     const msg = document.getElementById('os-execute-msg');
     if (!btn) return;
 
-    const optionLegs = _legs.filter((l) => l.kind !== 'stock');
-    const hasStock   = _legs.some((l) => l.kind === 'stock');
-
-    if (!_legs.length) {
-      btn.disabled = true;
-      if (msg) { msg.textContent = 'Build a strategy above first.'; msg.style.color = 'var(--muted)'; }
-    } else if (hasStock) {
-      // The paper account models options only — a share leg has nowhere to go.
-      btn.disabled = true;
-      if (msg) {
-        msg.textContent = 'This strategy includes a stock leg. The paper account tracks options only, '
-                        + 'so it can\'t hold the shares — pick a strategy without a share position to execute here.';
-        msg.style.color = 'var(--amber, #ffb547)';
-      }
-    } else {
-      btn.disabled = false;
-      const n = optionLegs.length;
-      if (msg) { msg.textContent = `${n} leg${n === 1 ? '' : 's'} ready to open.`; msg.style.color = 'var(--muted)'; }
-    }
+    const n = _legs.length;
+    btn.disabled = !n;
+    if (!msg) return;
+    msg.style.color = 'var(--muted)';
+    const shares = _legs.filter((l) => l.kind === 'stock').reduce((s, l) => s + Number(l.shares || 0), 0);
+    msg.textContent = !n ? 'Build a strategy above first.'
+      : `${n} leg${n === 1 ? '' : 's'} ready to open.` + (shares ? ` Includes ${shares} shares, held in the paper account with the options.` : '');
   }
 
   /**
@@ -1042,100 +713,50 @@
    * anything is placed.
    */
   function openExecuteConfirm() {
-    document.getElementById('os-exec-modal')?.remove();
-    const region = window.UI?.getRegion?.() || { key: 'US', currencySymbol: '$' };
-    const cur = region.currencySymbol || '$';
-    const legs = _legs.filter((l) => l.kind !== 'stock');
+    const legs = _legs.slice();
     if (!legs.length) return;
+    const region = window.UI?.getRegion?.()?.key || 'US';
+    const E = window.OptionsEngine, esc = window.UIDialog.esc;
+    const usd = (v, d = 2) => (v < 0 ? '-' : '') + window.fmt.usd(Math.abs(v), d);
+    const isStk = (l) => l.kind === 'stock';
+    const cash = legs.reduce((s, l) => s + (l.side === 'short' ? 1 : -1)
+      * (isStk(l) ? Number(l.costBasis) * Number(l.shares) : Number(l.premium) * Number(l.contracts) * SHARES_PER_CONTRACT), 0);
+    const a = E.analyze(legs);
+    const oneExpiry = new Set(legs.filter((l) => !isStk(l)).map(legExpiry)).size <= 1;
+    const name = document.getElementById('os-strat-title')?.textContent || 'Strategy';
+    const row = (l, v, c = '') => `<div><span>${l}</span><strong class="${c}">${v}</strong></div>`;
 
-    // netPremium() already multiplies by SHARES_PER_CONTRACT, so this is a
-    // total dollar figure, not per-share. Positive = credit, negative = debit.
-    const net = netPremium(legs);
-    const isCredit = net > 0;
-    const stratName = document.getElementById('os-strat-title')?.textContent || 'Strategy';
-
-    const overlay = document.createElement('div');
-    overlay.id = 'os-exec-modal';
-    overlay.className = 'aq-overlay';
-    overlay.innerHTML = `
-      <div class="aq-modal" style="max-width:560px">
-        <header>
-          <div>
-            <h3 style="margin:0">Open ${legs.length} leg${legs.length === 1 ? '' : 's'} — ${_ticker}</h3>
-            <div class="sub">${stratName} · paper account, virtual money</div>
-          </div>
-          <button class="btn ghost btn-icon" data-close>✕</button>
-        </header>
-        <div class="aq-body">
-          <div style="overflow-x:auto;margin-bottom:14px">
-            <table>
-              <thead><tr><th>Side</th><th>Type</th><th>Strike</th><th>Expiry</th><th>Qty</th><th>Premium</th></tr></thead>
-              <tbody>
-                ${legs.map((l) => `
-                  <tr>
-                    <td><span class="pill" style="font-size:11px">${l.side === 'short' ? 'SELL' : 'BUY'}</span></td>
-                    <td>${String(l.type || '').toUpperCase()}</td>
-                    <td>${cur}${Number(l.strike).toFixed(2)}</td>
-                    <td style="white-space:nowrap">${legExpiry(l)}</td>
-                    <td>${Math.floor(Number(l.contracts) || 1)}</td>
-                    <td>${cur}${Number(l.premium).toFixed(2)}</td>
-                  </tr>`).join('')}
-              </tbody>
-            </table>
-          </div>
-          <div style="padding:14px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--border-soft)">
-            <div style="display:flex;justify-content:space-between;font-weight:700">
-              <span>Net ${isCredit ? 'credit received' : 'debit paid'}</span>
-              <span class="${isCredit ? 'pos' : 'neg'}">${cur}${Math.abs(net).toFixed(2)}</span>
-            </div>
-            <div class="sub" style="font-size:11.5px;margin-top:6px">
-              Each contract covers 100 shares. Fills use the premiums shown in the builder, with no
-              slippage or commission — real fills will differ.
-            </div>
-          </div>
-          <div class="sub" id="os-exec-err" style="font-size:12px;min-height:16px;margin-top:10px;color:var(--red-2)"></div>
+    const d = window.UIDialog.open({
+      id: 'os-exec-modal', width: 620, eyebrow: 'Paper account, virtual money', title: `Open ${_ticker} ${name}`,
+      body: `<div style="overflow-x:auto;margin-bottom:14px"><table>
+          <thead><tr><th>Side</th><th>Leg</th><th>Expiry</th><th>Qty</th><th>Price</th></tr></thead>
+          <tbody>${legs.map((l) => `<tr>
+            <td><span class="pill ${l.side === 'short' ? 'red' : 'green'}">${l.side === 'short' ? 'SELL' : 'BUY'}</span></td>
+            <td>${isStk(l) ? esc(_ticker) + ' shares' : `${usd(Number(l.strike))} ${l.type === 'put' ? 'Put' : 'Call'}`}</td>
+            <td style="white-space:nowrap">${isStk(l) ? '—' : E.fmtDay(Date.parse(legExpiry(l)))}</td>
+            <td>${isStk(l) ? l.shares : l.contracts}</td>
+            <td>${usd(Number(isStk(l) ? l.costBasis : l.premium))}</td></tr>`).join('')}</tbody></table></div>
+        <div class="ui-summary">
+          ${row(cash >= 0 ? 'You collect' : 'You pay', usd(Math.abs(cash)))}
+          ${oneExpiry ? row('Most you can make', a.maxProfit === Infinity ? 'Unlimited' : usd(a.maxProfit, 0), 'pos')
+            + row('Most you can lose', a.maxLoss === -Infinity ? 'Unlimited' : usd(Math.abs(Math.min(0, a.maxLoss)), 0), 'neg') : ''}
         </div>
-        <footer style="display:flex;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:1px solid var(--border-soft)">
-          <button class="btn ghost" data-close>Cancel</button>
-          <button class="btn" id="os-exec-go">Open ${legs.length} position${legs.length === 1 ? '' : 's'}</button>
-        </footer>
-      </div>`;
-    document.body.appendChild(overlay);
-
-    const close = () => overlay.remove();
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-    overlay.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
-
-    overlay.querySelector('#os-exec-go').addEventListener('click', async () => {
-      const go = overlay.querySelector('#os-exec-go');
-      const err = overlay.querySelector('#os-exec-err');
+        <label for="os-exec-note" style="margin-top:14px;display:block">Note (optional)</label>
+        <textarea id="os-exec-note" class="ui-note" rows="2" placeholder="Why this trade?"></textarea>
+        <div class="aq-hint">Filled at the prices shown, with no commission. Real fills will differ.</div>
+        <div class="ui-err" id="os-exec-err"></div>`,
+      foot: `<button class="btn ghost" data-close>Cancel</button><button class="btn" id="os-exec-go">Open position</button>`,
+    });
+    d.$('#os-exec-go').addEventListener('click', async () => {
+      const go = d.$('#os-exec-go');
       go.disabled = true;
-      go.textContent = 'Opening…';
-      err.textContent = '';
-      try {
-        // Stamp the builder's expiry onto any leg that doesn't carry its own.
-        const dated = legs.map((l) => ({ ...l, expiry: legExpiry(l) }));
-        const res = await window.PaperAccount.placeStrategy(region.key, dated, {
-          ticker: _ticker,
-          strategyName: stratName,
-        });
-        if (!res.ok) {
-          err.textContent = res.error;
-          go.disabled = false;
-          go.textContent = `Open ${legs.length} position${legs.length === 1 ? '' : 's'}`;
-          return;
-        }
-        close();
-        toast(`Opened ${res.positions.length} ${_ticker} leg${res.positions.length === 1 ? '' : 's'} — see Options → Paper Account`, 'success');
-        // Refresh the paper account view if it's already been rendered.
-        if (typeof window.refreshPaperAccount === 'function') {
-          window.refreshPaperAccount().catch(() => {});
-        }
-      } catch (e2) {
-        err.textContent = 'Failed: ' + (e2?.message || e2);
-        go.disabled = false;
-        go.textContent = `Open ${legs.length} position${legs.length === 1 ? '' : 's'}`;
-      }
+      const res = await window.PaperAccount.placeStrategy(region,
+        legs.map((l) => (isStk(l) ? l : { ...l, expiry: legExpiry(l) })),
+        { ticker: _ticker, strategyName: name, notes: d.$('#os-exec-note').value.trim() });
+      if (!res.ok) { d.$('#os-exec-err').textContent = res.error; go.disabled = false; return; }
+      d.close();
+      toast(`Opened ${_ticker} ${name}. See the Paper account tab.`, 'success');
+      window.refreshPaperAccount?.();
     });
   }
 
@@ -1166,6 +787,22 @@
 
     renderLegsTable();
     renderPayoff();
+    const mine = _legs;
+    await syncToChain(_expiry);
+    if (_legs !== mine) return;        // user moved on while prices loaded
+    renderLegsTable();
+    renderPayoff();
+  }
+
+  /** Bid/ask and IV for a leg, or a warning if that contract isn't listed. */
+  function legQuote(leg) {
+    const E = window.OptionsEngine, chain = _chains.get(legExpiry(leg));
+    if (!chain) return '<small class="sub">—</small>';
+    const c = legContract(leg);
+    if (!c) return '<small style="color:var(--amber)">Not listed</small>';
+    const iv = E.contractIV(c, leg.type, chain.spot, chain.day);
+    const n = (v) => (Number(v) > 0 ? Number(v).toFixed(2) : '—');
+    return `<small class="sub">${n(c.bid)} / ${n(c.ask)}${iv ? ` · IV ${iv.est ? '~' : ''}${(iv.iv * 100).toFixed(0)}%` : ''}</small>`;
   }
 
   function renderLegsTable() {
@@ -1186,6 +823,7 @@
             <td>—</td>
             <td><input type="number" step="any" data-f="costBasis" value="${leg.costBasis}" style="width:90px" placeholder="cost/sh" /></td>
             <td><input type="number" step="1" min="0" data-f="shares" value="${leg.shares}" style="width:90px" placeholder="shares" /></td>
+            <td>—</td>
             <td><button class="btn ghost btn-icon" data-rm="${i}" title="Remove">✕</button></td>
           </tr>`;
       }
@@ -1207,6 +845,7 @@
           <td><input type="number" step="any" data-f="strike"  value="${leg.strike}"   style="width:90px" /></td>
           <td><input type="number" step="any" data-f="premium" value="${leg.premium}"  style="width:90px" /></td>
           <td><input type="number" step="1" min="1" data-f="contracts" value="${leg.contracts}" style="width:70px" /></td>
+          <td style="white-space:nowrap">${legQuote(leg)}</td>
           <td><button class="btn ghost btn-icon" data-rm="${i}" title="Remove">✕</button></td>
         </tr>`;
     }).join('');
@@ -1226,38 +865,16 @@
     for (let i = 0; i <= N; i++) {
       const S = lo + (i / N) * (hi - lo);
       xs.push(S);
-      let p = 0;
-      for (const leg of _legs) {
-        if (leg.kind === 'stock') {
-          const sign = leg.side === 'short' ? -1 : 1;
-          p += sign * (S - Number(leg.costBasis || 0)) * Number(leg.shares || 0);
-        } else {
-          const isCall = leg.type === 'call';
-          const intrinsic = isCall ? Math.max(0, S - leg.strike) : Math.max(0, leg.strike - S);
-          const sign = leg.side === 'short' ? -1 : 1;
-          p += sign * (intrinsic - Number(leg.premium)) * Number(leg.contracts || 0) * 100;
-        }
-      }
-      ys.push(p);
+      ys.push(window.OptionsEngine.payoffAt(_legs, S));
     }
-    // Stats
-    const maxProfit = Math.max(...ys);
-    const maxLoss   = Math.min(...ys);
+    const { maxProfit, maxLoss, breakevens } = window.OptionsEngine.analyze(_legs);
     let net = 0;
     for (const leg of _legs) {
       if (leg.kind !== 'option') continue;
       const sign = leg.side === 'short' ? +1 : -1;
       net += sign * Number(leg.premium || 0) * Number(leg.contracts || 0) * 100;
     }
-    // Break-evens (sign changes in payoff curve)
-    const breakevens = [];
-    for (let i = 1; i < ys.length; i++) {
-      if ((ys[i-1] <= 0 && ys[i] > 0) || (ys[i-1] >= 0 && ys[i] < 0)) {
-        const t = ys[i-1] / (ys[i-1] - ys[i]);
-        breakevens.push(xs[i-1] + t * (xs[i] - xs[i-1]));
-      }
-    }
-    const fmtMoney = (v) => Number.isFinite(v) ? `${curSym}${Math.round(v).toLocaleString()}` : '—';
+    const fmtMoney = (v) => Number.isFinite(v) ? `${v < 0 ? '-' : ''}${curSym}${Math.abs(Math.round(v)).toLocaleString()}` : '—';
     // Header tiles
     const netEl = document.getElementById('os-net');
     if (netEl) {
@@ -1266,17 +883,14 @@
     }
     const mpEl = document.getElementById('os-maxprofit');
     const mlEl = document.getElementById('os-maxloss');
-    // Detect "unlimited" — payoff still rising at chart boundary
-    const profitUnlimited = ys[ys.length - 1] >= maxProfit - 0.01;
-    const lossUnlimited   = ys[0] <= maxLoss + 0.01 && ys[0] < 0;
-    if (mpEl) { mpEl.textContent = profitUnlimited && maxProfit > 0 ? 'Unlimited' : fmtMoney(maxProfit); mpEl.style.color = 'var(--green-2)'; }
-    if (mlEl) { mlEl.textContent = lossUnlimited ? 'Unlimited' : fmtMoney(maxLoss); mlEl.style.color = 'var(--red-2)'; }
+    if (mpEl) { mpEl.textContent = maxProfit === Infinity ? 'Unlimited' : fmtMoney(maxProfit); mpEl.style.color = 'var(--green-2)'; }
+    if (mlEl) { mlEl.textContent = maxLoss === -Infinity ? 'Unlimited' : fmtMoney(maxLoss); mlEl.style.color = 'var(--red-2)'; }
     // Break-even pills
     const bePillsEl = document.getElementById('os-be-pills');
     if (bePillsEl) {
       bePillsEl.innerHTML = breakevens.length
         ? breakevens.map((b) => `<span class="os-be-pill">Break-even: ${curSym}${b.toFixed(2)}</span>`).join('')
-        : '<span class="os-be-pill os-be-pill-empty">No break-even in range</span>';
+        : '<span class="os-be-pill os-be-pill-empty">No break-even</span>';
     }
     // Chart
     if (canvas._chart) canvas._chart.destroy();
@@ -1298,7 +912,7 @@
           tooltip: {
             callbacks: {
               title: (it) => `${curSym}${parseFloat(it[0].label).toFixed(2)}`,
-              label: (it) => `P&L: ${it.parsed.y >= 0 ? '+' : ''}${curSym}${Math.round(it.parsed.y).toLocaleString()}`,
+              label: (it) => `P&L: ${it.parsed.y >= 0 ? '+' : ''}${fmtMoney(it.parsed.y)}`,
             },
           },
         },

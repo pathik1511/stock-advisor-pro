@@ -175,6 +175,10 @@
   const fmt = {
     usd(x, d = 0) {
       if (x == null || !isFinite(x)) return '—';
+      if (x < 0) {                              // -$5, not $-5; and never -$0
+        const abs = fmt.usd(-x, d);
+        return /[1-9]/.test(abs) ? '-' + abs : abs;
+      }
       const sym = _curSym();
       if (Math.abs(x) >= 1e12) return sym + (x / 1e12).toFixed(2) + 'T';
       if (Math.abs(x) >= 1e9)  return sym + (x / 1e9).toFixed(2) + 'B';

@@ -27,10 +27,8 @@
  *   pl         = marketVal − costBasis        (for long positions)
  *              = costBasis − marketVal        (for short positions; capped at premium)
  *
- * This ignores time value (extrinsic) so the P&L lags reality slightly,
- * but Yahoo's mid-quote (bid/ask) requires another API call per contract
- * — too expensive for a portfolio view. Click into a contract on the
- * Options chain panel for the real-time mid.
+ * Callers pass the live mark from OptionsEngine.fetchMarks(); intrinsic is
+ * only the fallback when no quote is available.
  * ----------------------------------------------------------------
  */
 (function () {
@@ -125,9 +123,10 @@
   /**
    * Compute P&L for one contract given the current underlying price.
    * Returns { intrinsic, costBasis, marketValue, pl, plPct }.
-   * Uses intrinsic value only (no time value) — see file header.
+   * `mark` is the contract's live price; without it we fall back to intrinsic
+   * value, which ignores time value and understates the option.
    */
-  function computePnL(opt, underlyingPrice) {
+  function computePnL(opt, underlyingPrice, mark) {
     const cb = (Number(opt.premium) || 0) * (Number(opt.contracts) || 0) * SHARES_PER_CONTRACT;
     let intrinsic = 0;
     if (Number.isFinite(underlyingPrice) && underlyingPrice > 0) {
@@ -137,10 +136,11 @@
         intrinsic = Math.max(0, Number(opt.strike) - underlyingPrice);
       }
     }
-    const mv = intrinsic * (Number(opt.contracts) || 0) * SHARES_PER_CONTRACT;
+    const live = Number.isFinite(mark);
+    const mv = (live ? mark : intrinsic) * (Number(opt.contracts) || 0) * SHARES_PER_CONTRACT;
     const pl = opt.side === 'short' ? (cb - mv) : (mv - cb);
     const plPct = cb > 0 ? pl / cb : 0;
-    return { intrinsic, costBasis: cb, marketValue: mv, pl, plPct, sharesPerContract: SHARES_PER_CONTRACT };
+    return { live, intrinsic, costBasis: cb, marketValue: mv, pl, plPct, sharesPerContract: SHARES_PER_CONTRACT };
   }
 
   function isExpired(opt) {

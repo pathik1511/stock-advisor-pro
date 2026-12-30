@@ -11,6 +11,11 @@
 
   const TERMS = {
     // ---------- Core valuation ----------
+    iv: {
+      term: 'Implied volatility (IV)',
+      def: 'How big a move the option market is pricing in, as a yearly percentage. Higher IV makes every option on the stock more expensive.',
+      example: 'IV of 30% means the market expects the stock to stay within roughly 30% up or down over a year. IV often jumps before earnings and falls right after.'
+    },
     pe: {
       term: 'P/E ratio',
       def: 'Price-to-Earnings. The stock price divided by the company\'s annual earnings per share. It tells you how many years of current profits you\'re paying for.',

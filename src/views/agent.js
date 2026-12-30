@@ -10,6 +10,8 @@
   async function render(root) {
     const region = window.UI?.getRegion?.() || { key: 'US', currencySymbol: '$' };
     const history = await window.Agent.getHistory(region.key);
+    // Off until the user opts in: notes and trades leave the machine.
+    const withJournal = (await window.api.storeGet('agent.includeJournal', false)) === true;
 
     root.innerHTML = `
       <section class="mini-hero">
@@ -29,11 +31,12 @@
       <section class="card" style="margin-bottom:16px">
         <div class="section-head">
           <div><h2>Ask the team</h2><div class="sub">Uses your Gemini / OpenAI / Anthropic key from Settings. Sends portfolio + watchlist as context.</div></div>
-          <button class="btn ghost" id="ag-clear">Clear chat</button>
+          <div style="display:flex;gap:8px"><button class="btn ghost" id="ag-export">Export journal</button><button class="btn ghost" id="ag-clear">Clear chat</button></div>
         </div>
         <textarea id="ag-input" placeholder="e.g. Should I add to my NVDA position? Or: Is JEPQ still a good income play at these rates? Or: What's the risk of my portfolio being too tech-heavy?" style="width:100%;min-height:80px;padding:14px;background:rgba(255,255,255,.03);border:1px solid var(--border-soft);border-radius:10px;color:var(--text);font-family:inherit;font-size:14px;resize:vertical"></textarea>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;flex-wrap:wrap;gap:8px">
-          <span class="sub" style="font-size:11.5px">Portfolio, watchlist, and shadow-trades stats (if any) auto-included as context.</span>
+          <span class="sub" style="font-size:11.5px">Portfolio, watchlist, and shadow-trades stats (if any) auto-included as context.
+            <label style="display:flex;gap:8px;align-items:center;margin-top:6px;cursor:pointer"><input type="checkbox" id="ag-journal" ${withJournal ? 'checked' : ''} style="width:auto" /> Also send my notes and trade history to the AI provider</label></span>
           <button class="btn" id="ag-ask">Ask the team</button>
         </div>
         <div id="ag-status" class="sub" style="margin-top:8px;font-size:12px;display:none"></div>
@@ -106,7 +109,7 @@
       status.style.display = 'block';
       status.textContent = 'Building context from your portfolio + watchlist…';
       try {
-        const context = await window.Agent.buildContext();
+        const context = await window.Agent.buildContext({ journal: root.querySelector('#ag-journal').checked });
         status.textContent = 'Sending to your AI provider…';
         const now = Date.now();
         const res = await window.api.aiMultiAgent({ question: q, context });
@@ -129,6 +132,8 @@
       }
     }
 
+    root.querySelector('#ag-journal').addEventListener('change', (e) => window.api.storeSet('agent.includeJournal', e.target.checked));
+    root.querySelector('#ag-export').addEventListener('click', () => window.Journal.openExport());
     if (askBtn) askBtn.addEventListener('click', doAsk);
     if (input) input.addEventListener('keydown', (e) => {
       // Cmd/Ctrl + Enter submits

@@ -35,6 +35,8 @@
     await run();
   }
 
+  let _years = 5;   // price history the frontier is estimated from
+
   async function run() {
     const tickers = (document.getElementById('o-tickers').value || '')
       .split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
@@ -42,10 +44,10 @@
     const n = parseInt(document.getElementById('o-n').value) || 4000;
     const root = document.getElementById('o-results');
     if (tickers.length < 2) { root.innerHTML = '<div class="empty">Enter at least 2 tickers.</div>'; return; }
-    root.innerHTML = `<div class="loading"><span class="spinner"></span> Pulling 5y of daily data for ${tickers.length} tickers…</div>`;
+    root.innerHTML = `<div class="loading"><span class="spinner"></span> Pulling ${_years}y of daily data for ${tickers.length} tickers…</div>`;
 
-    // Fetch 5y historical for each ticker in parallel
-    const series = await Promise.all(tickers.map(t => window.dataLayer.getHistorical(t, { years: 5 }).then(rows => [t, Analytics.closes(rows)])));
+    // Fetch historical for each ticker in parallel
+    const series = await Promise.all(tickers.map(t => window.dataLayer.getHistorical(t, { years: _years }).then(rows => [t, Analytics.closes(rows)])));
     const valid = series.filter(([, closes]) => closes.length > 200);
     if (valid.length < 2) { root.innerHTML = '<div class="empty">Not enough historical data for these tickers.</div>'; return; }
 
@@ -62,7 +64,9 @@
 
     root.innerHTML = `
       <section class="card" style="margin-bottom:16px">
-        <div class="section-head"><div><h2><span data-glossary="efficientfrontier">Efficient Frontier</span></h2><div class="sub">${n.toLocaleString()} random long-only portfolios · risk-free ${fmt.pct(rf)} · powered by <span data-glossary="mpt">Modern Portfolio Theory</span></div></div></div>
+        <div class="section-head"><div><h2><span data-glossary="efficientfrontier">Efficient Frontier</span></h2><div class="sub">${n.toLocaleString()} random long-only portfolios · risk-free ${fmt.pct(rf)} · powered by <span data-glossary="mpt">Modern Portfolio Theory</span></div></div>
+          <div class="tf-chips" title="How much price history to learn from">${[1, 2, 3, 5].map((y) => `<button class="tf-chip ${y === _years ? 'active' : ''}" data-oyears="${y}">${y}Y</button>`).join('')}</div>
+        </div>
         <div class="chart-wrap" style="height:420px"><canvas id="o-chart"></canvas></div>
       </section>
       <section class="grid g-2" style="gap:16px">
@@ -106,6 +110,8 @@
         </div>
       </section>
     `;
+
+    root.querySelectorAll('[data-oyears]').forEach((b) => b.addEventListener('click', () => { _years = Number(b.dataset.oyears); run(); }));
 
     // Scatter with points colored by Sharpe
     const points = frontier.points.map(p => ({ x: p.s, y: p.r, sh: p.sh }));

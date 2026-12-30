@@ -186,11 +186,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></svg>
               Options chain
             </h2>
-            <div class="sub" id="t-options-sub">Calls and puts available for this ticker.</div>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <label style="font-size:11px;color:var(--muted)">Expiry:</label>
-            <select id="t-options-expiry" style="padding:6px 10px"></select>
+            <div class="sub">Live prices and implied volatility for every contract.</div>
           </div>
         </div>
         <div id="t-options-body" style="overflow-x:auto"></div>
@@ -463,192 +459,12 @@
     renderOptionsChain(sym, q);
   }
 
-  /**
-   * Render the options chain panel. Fetches Yahoo's v7/finance/options for
-   * the ticker, populates the expiry dropdown, and renders a calls / puts
-   * side-by-side table grouped by strike. Each row has an "Add to portfolio"
-   * button that pre-fills the options form on the Portfolio view.
-   *
-   * Hidden gracefully if Yahoo returns no chain (most Indian tickers, some
-   * Canadian small-caps, and stocks without listed options).
-   */
-  let _chainCache = null; // { symbol, data }
-  async function renderOptionsChain(symbol, quote, expiryOverride) {
+  /** The chain itself lives in views/options-chain.js, shared with the Options tab. */
+  function renderOptionsChain(symbol) {
     const card = document.getElementById('t-options-card');
     if (!card) return;
-    const body = document.getElementById('t-options-body');
-    const expirySel = document.getElementById('t-options-expiry');
-    const subEl = document.getElementById('t-options-sub');
-    if (!body || !expirySel || !subEl) return;
-
-    // Cache: when only expiry changes we reuse the expirationDates list
-    let data;
-    if (_chainCache?.symbol === symbol && expiryOverride) {
-      data = await window.api.options(symbol, expiryOverride).catch(() => null);
-    } else {
-      body.innerHTML = `<div class="loading"><span class="spinner"></span> Loading options chain…</div>`;
-      data = await window.api.options(symbol).catch(() => null);
-      _chainCache = { symbol, data };
-    }
-
-    if (!data || !data.options?.length) {
-      // No chain returned (small caps, ETFs without options, indices, etc).
-      // Show the card with an explanation rather than silently hiding it —
-      // otherwise users wonder why the chain panel doesn't appear at all.
-      card.style.display = 'block';
-      const sub = document.getElementById('t-options-sub');
-      if (sub) sub.textContent = `No options chain available for ${symbol} on Yahoo Finance. Try a larger-cap ticker like AAPL, SPY, NVDA, or TSLA.`;
-      const body2 = document.getElementById('t-options-body');
-      if (body2) body2.innerHTML = `<div class="empty" style="border:none;padding:24px;text-align:center"><div style="font-size:32px;margin-bottom:8px">📭</div><div>Options trading isn't listed for this stock.</div><div class="sub" style="margin-top:6px;font-size:12px">Small-caps, recently IPO'd companies, and most foreign tickers don't have a public options market on Yahoo.</div></div>`;
-      const expirySel = document.getElementById('t-options-expiry');
-      if (expirySel) expirySel.style.display = 'none';
-      return;
-    }
-    // (Restore the dropdown visibility for valid chains)
-    const expirySel2 = document.getElementById('t-options-expiry');
-    if (expirySel2) expirySel2.style.display = '';
     card.style.display = 'block';
-
-    const underlying = quote?.regularMarketPrice ?? data?.quote?.regularMarketPrice;
-    const curSym = window.UI?.getRegion?.()?.currencySymbol || '$';
-
-    // Populate expiry dropdown
-    const dates = data.expirationDates || [];
-    expirySel.innerHTML = dates.map((d) => {
-      const ms = d * 1000;
-      const label = new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-      const selected = expiryOverride === d ? 'selected' : '';
-      return `<option value="${d}" ${selected}>${label}</option>`;
-    }).join('');
-    expirySel.onchange = () => renderOptionsChain(symbol, quote, parseInt(expirySel.value, 10));
-
-    // Render the calls + puts for the first (or requested) expiry
-    const chain = data.options[0];
-    const calls = chain.calls || [];
-    const puts  = chain.puts  || [];
-    // Merge by strike — show calls on the left, puts on the right
-    const strikeSet = new Set([...calls.map((c) => c.strike), ...puts.map((p) => p.strike)]);
-    const strikes = [...strikeSet].sort((a, b) => a - b);
-    const callByStrike = Object.fromEntries(calls.map((c) => [c.strike, c]));
-    const putByStrike  = Object.fromEntries(puts.map((p)  => [p.strike,  p]));
-
-    // Highlight strikes closest to the underlying — "at the money" within 5%
-    function isATM(strike) {
-      if (!Number.isFinite(underlying) || underlying <= 0) return false;
-      return Math.abs(strike - underlying) / underlying < 0.05;
-    }
-    // Build cells for one side of the chain — calls render left-to-right
-    // (Last → Bid/Ask → Vol → +), puts render mirrored (+ → Vol → Bid/Ask → Last)
-    // so the strike is the center of symmetry.
-    function callCells(c) {
-      if (!c) return '<td colspan="4" class="opt-empty"></td>';
-      const itm = Number.isFinite(underlying) && c.strike < underlying;
-      const ba = `${Number.isFinite(c.bid) ? curSym + c.bid.toFixed(2) : '—'} / ${Number.isFinite(c.ask) ? curSym + c.ask.toFixed(2) : '—'}`;
-      const premium = Number.isFinite(c.lastPrice) ? c.lastPrice : (c.ask || 0);
-      return `
-        <td class="opt-cell ${itm ? 'itm' : ''}">${Number.isFinite(c.lastPrice) ? curSym + c.lastPrice.toFixed(2) : '—'}</td>
-        <td class="opt-cell ${itm ? 'itm' : ''}">${ba}</td>
-        <td class="opt-cell">${Number.isFinite(c.volume) ? c.volume.toLocaleString() : '—'}</td>
-        <td class="opt-cell">
-          <button class="btn ghost btn-icon" data-add-opt-strike="${c.strike}" data-add-opt-type="call" data-add-opt-expiry="${chain.expirationDate}" data-add-opt-premium="${premium}" title="Add to real portfolio">+</button>
-          <button class="btn ghost btn-icon" data-paper-strike="${c.strike}" data-paper-type="call" data-paper-expiry="${chain.expirationDate}" data-paper-ask="${Number.isFinite(c.ask) ? c.ask : (c.lastPrice || 0)}" data-paper-bid="${Number.isFinite(c.bid) ? c.bid : (c.lastPrice || 0)}" title="Paper trade with virtual money">💵</button>
-        </td>
-      `;
-    }
-    function putCells(p) {
-      if (!p) return '<td colspan="4" class="opt-empty"></td>';
-      const itm = Number.isFinite(underlying) && p.strike > underlying;
-      const ba = `${Number.isFinite(p.bid) ? curSym + p.bid.toFixed(2) : '—'} / ${Number.isFinite(p.ask) ? curSym + p.ask.toFixed(2) : '—'}`;
-      const premium = Number.isFinite(p.lastPrice) ? p.lastPrice : (p.ask || 0);
-      return `
-        <td class="opt-cell">
-          <button class="btn ghost btn-icon" data-add-opt-strike="${p.strike}" data-add-opt-type="put" data-add-opt-expiry="${chain.expirationDate}" data-add-opt-premium="${premium}" title="Add to real portfolio">+</button>
-          <button class="btn ghost btn-icon" data-paper-strike="${p.strike}" data-paper-type="put" data-paper-expiry="${chain.expirationDate}" data-paper-ask="${Number.isFinite(p.ask) ? p.ask : (p.lastPrice || 0)}" data-paper-bid="${Number.isFinite(p.bid) ? p.bid : (p.lastPrice || 0)}" title="Paper trade with virtual money">💵</button>
-        </td>
-        <td class="opt-cell">${Number.isFinite(p.volume) ? p.volume.toLocaleString() : '—'}</td>
-        <td class="opt-cell ${itm ? 'itm' : ''}">${ba}</td>
-        <td class="opt-cell ${itm ? 'itm' : ''}">${Number.isFinite(p.lastPrice) ? curSym + p.lastPrice.toFixed(2) : '—'}</td>
-      `;
-    }
-
-    body.innerHTML = `
-      <table class="opt-chain-table">
-        <thead>
-          <tr>
-            <th colspan="4" class="opt-side-head">CALLS</th>
-            <th class="opt-strike-head">Strike</th>
-            <th colspan="4" class="opt-side-head">PUTS</th>
-          </tr>
-          <tr>
-            <th>Last</th><th>Bid / Ask</th><th>Vol</th><th></th>
-            <th></th>
-            <th></th><th>Vol</th><th>Bid / Ask</th><th>Last</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${strikes.map((s) => {
-            const c = callByStrike[s];
-            const p = putByStrike[s];
-            const atm = isATM(s);
-            return `
-              <tr class="${atm ? 'opt-atm' : ''}">
-                ${callCells(c)}
-                <td class="opt-strike">${curSym}${s}</td>
-                ${putCells(p)}
-              </tr>
-            `;
-          }).join('')}
-        </tbody>
-      </table>
-    `;
-
-    subEl.textContent = `${strikes.length} strike${strikes.length === 1 ? '' : 's'} at this expiry · "+" = real portfolio, 💵 = paper trade with virtual money.`;
-
-    // Wire paper-trade buttons — opens a small inline modal to place a
-    // virtual trade. We can't use window.prompt() because Electron disables
-    // it in renderer processes for security.
-    body.querySelectorAll('[data-paper-strike]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openPaperTradeModal({
-          symbol,
-          strike: parseFloat(btn.dataset.paperStrike),
-          type:   btn.dataset.paperType,
-          expiryUnix: parseInt(btn.dataset.paperExpiry, 10),
-          ask: parseFloat(btn.dataset.paperAsk) || 0,
-          bid: parseFloat(btn.dataset.paperBid) || 0,
-        });
-      });
-    });
-
-    // Wire the "add to portfolio" buttons — pre-fills the portfolio form
-    body.querySelectorAll('[data-add-opt-strike]').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const strike = parseFloat(btn.dataset.addOptStrike);
-        const type   = btn.dataset.addOptType;
-        const expiryUnix = parseInt(btn.dataset.addOptExpiry, 10);
-        const premium = parseFloat(btn.dataset.addOptPremium);
-        const expiryDate = new Date(expiryUnix * 1000);
-        const expiryStr = expiryDate.toISOString().slice(0, 10);
-        const region = window.UI?.getRegion?.()?.key || 'US';
-        try {
-          await window.OPTIONS.add(region, {
-            ticker: symbol, type, side: 'long', strike, expiry: expiryStr, contracts: 1, premium, notes: 'From chain'
-          });
-          // Name the destination explicitly. "+" writes to the real options
-          // book and 💵 writes to the paper account; a toast that just says
-          // "Added" leaves people hunting for the position in the wrong tab.
-          toast(
-            `Added 1 ${type.toUpperCase()} ${symbol} @ ${curSym}${strike} to Portfolio → Options (real holdings). ` +
-            `Use 💵 to paper trade instead.`,
-            'success',
-          );
-        } catch (err) {
-          toast('Add failed: ' + (err?.message || err), 'error');
-        }
-      });
-    });
+    window.OptionsChainView.render(document.getElementById('t-options-body'), symbol);
   }
 
   function renderTickerProfile(sym, quote, summary) {
@@ -1061,49 +877,6 @@
         close();
       } catch (e) { console.error(e); alert("Save failed: " + (e?.message || e)); }
     });
-  }
-
-  /**
-   * Inline paper-trade modal — used by the 💵 button on the options chain.
-   * Replaces window.prompt() (which Electron disables in renderer processes).
-   */
-
-  function openPaperTradeModal(opts) {
-    document.getElementById('paper-trade-modal')?.remove();
-    const region = window.UI?.getRegion?.()?.key || 'US';
-    const sym = window.UI?.getRegion?.()?.currencySymbol || '$';
-    const expiryStr = new Date(opts.expiryUnix * 1000).toISOString().slice(0, 10);
-    const overlay = document.createElement('div');
-    overlay.id = 'paper-trade-modal';
-    overlay.className = 'aq-overlay';
-    overlay.innerHTML =
-      '<div class="aq-modal" style="max-width:420px"><div class="aq-head"><div><div class="aq-eyebrow">Paper trade</div><h3>' +
-      opts.symbol + ' ' + opts.type.toUpperCase() + ' ' + sym + opts.strike + '</h3><div class="sub">Expires ' + expiryStr +
-      '</div></div><button class="aq-close">&times;</button></div><div class="aq-body"><label>Side</label>' +
-      '<div style="display:flex;gap:8px;margin-bottom:14px"><button class="btn success" id="pt-buy" style="flex:1">BUY @ ' + sym + opts.ask.toFixed(2) + '</button>' +
-      '<button class="btn danger" id="pt-sell" style="flex:1">SELL @ ' + sym + opts.bid.toFixed(2) + '</button></div>' +
-      '<label>Contracts</label><input type="number" id="pt-n" min="1" value="1" /></div>' +
-      '<div class="aq-foot"><button class="btn ghost" id="pt-cancel">Cancel</button></div></div>';
-    document.body.appendChild(overlay);
-    const close = () => overlay.remove();
-    overlay.querySelector('.aq-close').onclick = close;
-    overlay.querySelector('#pt-cancel').onclick = close;
-    overlay.onclick = (e) => { if (e.target === overlay) close(); };
-    async function place(side, price) {
-      if (price <= 0) { toast('No live quote — cannot trade.', 'error'); return; }
-      const n = parseInt(overlay.querySelector('#pt-n').value, 10) || 1;
-      const res = await window.PaperAccount.placeTrade(region, {
-        ticker: opts.symbol, type: opts.type, side,
-        strike: opts.strike, expiry: expiryStr, contracts: n, fillPrice: price,
-      });
-      if (res.ok) {
-        toast((side === 'long' ? 'Bought ' : 'Sold ') + n + 'x ' + opts.symbol + ' ' + opts.type.toUpperCase() + ' ' + sym + opts.strike + ' @ ' + sym + price.toFixed(2) + ' — virtual money, see Options → Paper Account', 'success');
-        close();
-        if (typeof window.refreshPaperAccount === 'function') { try { await window.refreshPaperAccount(); } catch {} }
-      } else toast('Trade failed: ' + res.error, 'error');
-    }
-    overlay.querySelector('#pt-buy').onclick = () => place('long', opts.ask);
-    overlay.querySelector('#pt-sell').onclick = () => place('short', opts.bid);
   }
 
   window.VIEWS.technicals = render;

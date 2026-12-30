@@ -23,6 +23,7 @@
     return (r && r.indices) ? r.indices : MARKET_INDICES_US;
   }
 
+  const DASH_TF = [1, 3, 5, 10, 20, 30];   // projection length in years
   let liveSubMarket = null;
   let liveSubCards = null;
 
@@ -78,6 +79,7 @@
             <h2 style="font-size:18px">What if you invested ${(window.UI?.getRegion?.()?.currencySymbol) || '$'}<span id="dash-projection-amount">${(inputs.amount || 0).toLocaleString()}</span> today?</h2>
             <div class="sub">Monte Carlo simulation across three risk profiles · shaded band = 5–95% range · line = median outcome</div>
           </div>
+          <div class="tf-chips" data-dash-tf>${DASH_TF.map((y) => `<button class="tf-chip" data-years="${y}">${y}Y</button>`).join('')}</div>
         </div>
         <div class="chart-wrap" style="height:380px"><canvas id="dash-mc-chart"></canvas></div>
       </section>
@@ -128,7 +130,9 @@
       <section id="dash-portfolios" class="grid g-3" style="margin-bottom:18px"></section>
 
       <section class="card">
-        <div class="section-head"><div><h2>Historical growth comparison (Base CAGR)</h2><div class="sub">Deterministic — assumes constant annual return</div></div></div>
+        <div class="section-head"><div><h2>Historical growth comparison (Base CAGR)</h2><div class="sub">Deterministic — assumes constant annual return</div></div>
+          <div class="tf-chips" data-dash-tf>${DASH_TF.map((y) => `<button class="tf-chip" data-years="${y}">${y}Y</button>`).join('')}</div>
+        </div>
         <div class="chart-wrap" style="height:320px"><canvas id="dash-base-chart"></canvas></div>
       </section>
     `;
@@ -157,6 +161,21 @@
       }
     });
     updateCustomizeSummary(); // seed initial summary text from saved values
+
+    // Both charts look forward, so their timeframe IS the projection horizon.
+    // The chips and the "Time horizon" box are two views of one number.
+    const markTF = () => {
+      const y = parseInt(document.getElementById('dash-years').value);
+      root.querySelectorAll('[data-dash-tf] .tf-chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.years) === y));
+    };
+    root.querySelectorAll('[data-dash-tf] .tf-chip').forEach((c) => c.addEventListener('click', () => {
+      const el = document.getElementById('dash-years');
+      el.value = c.dataset.years;
+      el.dispatchEvent(new Event('change'));
+    }));
+    document.getElementById('dash-years').addEventListener('input', markTF);
+    document.getElementById('dash-years').addEventListener('change', markTF);
+    markTF();
 
     document.getElementById('dash-run').addEventListener('click', run);
     document.getElementById('dash-run-mc').addEventListener('click', run);
@@ -202,7 +221,7 @@
       if (priceEl) { priceEl.textContent = fmt.num(tick.price, 2); flashPrice(priceEl, tick.price, prev); }
       if (chgEl && !isNaN(base) && base > 0) {
         const pct = (tick.price - base) / base;
-        chgEl.textContent = fmt.change(pct);
+        chgEl.textContent = fmt.change(pct * 100);
         chgEl.classList.remove('up', 'down');
         chgEl.classList.add(pct >= 0 ? 'up' : 'down');
       }
@@ -288,7 +307,7 @@
             <td>${fmt.usd(alloc)}</td>
             <td class="d-price-cell">
               <div class="d-price">${price ? fmt.usd(price, 2) : '—'}</div>
-              <div class="d-chg" style="font-size:11px" class="${chg>=0?'pos':'neg'}">${fmt.change(chg)}</div>
+              <div class="d-chg ${chg>=0?'pos':'neg'}" style="font-size:11px">${fmt.change(chg)}</div>
             </td>
             <td class="d-shares">${shares ? shares.toFixed(2) : '—'}</td>
             <td>${fmt.pct(cagr)}</td>
@@ -366,7 +385,7 @@
         if (sharesEl && !isNaN(alloc) && tick.price > 0) sharesEl.textContent = (alloc / tick.price).toFixed(2);
         if (chgEl && !isNaN(base) && base > 0) {
           const pct = (tick.price - base) / base;
-          chgEl.textContent = fmt.change(pct);
+          chgEl.textContent = fmt.change(pct * 100);
           chgEl.className = 'd-chg ' + (pct >= 0 ? 'pos' : 'neg');
           chgEl.style.fontSize = '11px';
         }

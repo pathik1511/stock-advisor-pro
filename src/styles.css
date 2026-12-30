@@ -3775,3 +3775,50 @@ body[data-theme="light"] input[type="date"]::-webkit-calendar-picker-indicator {
   filter: none;
   opacity: 0.55;
 }
+
+/* === Dialogs === */
+/* Some older modals use bare <header>/<footer>; give them the same layout. */
+.aq-modal > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 22px 24px 12px; }
+.aq-modal > footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 24px 22px !important; border-top: 1px solid var(--border-soft); }
+.ui-note {
+  width: 100%; resize: vertical; padding: 10px 12px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-soft);
+  color: var(--text); font-family: inherit; font-size: 13.5px; line-height: 1.5;
+}
+.ui-summary { padding: 12px 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-soft); }
+.ui-summary:empty { display: none; }
+.ui-summary > div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.ui-summary > div > span { color: var(--text-2); }
+.ui-err { color: var(--red-2); font-size: 12.5px; min-height: 18px; margin-top: 8px; }
+.has-note { color: var(--accent); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* === Options chain === */
+.oc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 14px; }
+.oc-bar label { display: inline-flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
+.oc-bar select { width: auto; padding: 8px 10px; }
+.oc-stats { display: flex; gap: 18px; margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.oc-stats strong { color: var(--text); }
+.oc-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.oc-quick .pill { cursor: pointer; font-family: inherit; }
+.opt-chain-table .oc-iv { color: var(--text-2); }
+
+/* === Paper account === */
+.paper-math { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: rgba(255, 255, 255, 0.65); font-variant-numeric: tabular-nums; }
+.paper-math .pos { color: #4ade80; }
+.paper-math .neg { color: #ff7a8c; }
+.pa-table { font-variant-numeric: tabular-nums; }
+.pa-main { cursor: pointer; }
+.pa-main > span { display: inline-block; vertical-align: middle; }
+.pa-main small { display: block; margin-top: 2px; }
+.pa-caret { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; padding: 4px 8px 4px 0; transition: transform 0.15s; }
+.pa-caret[aria-expanded="true"] { transform: rotate(90deg) translateX(2px); }
+.pa-actions { white-space: nowrap; text-align: right; }
+.pa-legs { background: rgba(255, 255, 255, 0.02); padding: 6px 12px 12px 34px !important; }
+.pa-note { margin-top: 10px; padding-left: 12px; border-left: 2px solid var(--accent); color: var(--text-2); font-size: 13px; white-space: pre-wrap; }
+.rl-off { opacity: 0.55; }
+@media (prefers-reduced-motion: reduce) { .pa-caret { transition: none; } }
+
+.aq-head .sub { font-size: 13px; color: var(--muted); line-height: 1.45; }
+body[data-theme="light"] .tf-chip.active,
+body[data-theme="light"] .p-filter.active { background: #1f6bff; border-color: #1f6bff; color: #fff; }

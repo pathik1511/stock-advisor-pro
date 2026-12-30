@@ -139,24 +139,30 @@
       sources.push(`https://eodhistoricaldata.com/img/logos/India/${encodeURIComponent(baseSymbol)}.png`);
     }
 
-    // Build a chained onerror that walks through the sources in order.
-    // Final step: mark cache as failed and replace the parent with fallback.
-    // Escape single quotes (in case the gradient color codes ever contain them)
-    // and double quotes (we embed in a double-quoted HTML attribute).
-    const fallbackHtml = _fallbackLogo(sym, size).replace(/'/g, "\\'").replace(/"/g, '&quot;');
-    const finalErr = `window.UI&&window.UI._markLogoFail&&window.UI._markLogoFail('${sym}');this.parentElement.outerHTML='${fallbackHtml}'`;
-    let onError = finalErr;
-    for (let i = sources.length - 1; i > 0; i--) {
-      const next = sources[i].replace(/'/g, "\\'");
-      onError = `this.onerror=function(){${onError}};this.src='${next}'`;
-    }
-
+    const attr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     return `<div class="ticker-logo" style="width:${size}px;height:${size}px">
-      <img src="${sources[0]}" alt="${sym}" loading="lazy"
-           onload="this.parentElement.classList.add('loaded')"
-           onerror="${onError.replace(/"/g, '&quot;')}" />
+      <img src="${attr(sources[0])}" alt="${attr(sym)}" loading="lazy" data-logo="${attr(sym)}" data-logo-size="${size}"
+           data-logo-next="${attr(sources.slice(1).join(' '))}"
+           onload="this.parentElement.classList.add('loaded')" />
     </div>`;
   }
+
+  // One listener walks every failed logo through its remaining sources, then
+  // swaps in the letter badge. (This used to be nested inline onerror code,
+  // whose quotes broke after the first level.) `error` doesn't bubble, so
+  // listen in the capture phase.
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img?.dataset?.logo) return;
+    const [next, ...rest] = (img.dataset.logoNext || '').split(' ').filter(Boolean);
+    if (next) {
+      img.dataset.logoNext = rest.join(' ');
+      img.src = next;
+    } else {
+      _markLogoFail(img.dataset.logo);
+      if (img.parentElement) img.parentElement.outerHTML = _fallbackLogo(img.dataset.logo, Number(img.dataset.logoSize) || 28);
+    }
+  }, true);
 
   // Cache the Logo.dev token after Settings sets it (so we don't hit electron-store
   // on every logo render). Loaded by app.js after the store is ready.

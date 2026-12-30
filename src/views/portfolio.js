@@ -198,7 +198,7 @@
             <h2>Realized P&amp;L</h2>
             <div class="sub">Gains and losses you've actually booked by selling</div>
           </div>
-          <button class="btn ghost" id="p-realized-export">Export CSV</button>
+          <div style="display:flex;gap:8px"><button class="btn ghost" id="p-journal">Export for AI</button><button class="btn ghost" id="p-realized-export">Export CSV</button></div>
         </div>
         <div id="p-realized"></div>
       </section>
@@ -363,6 +363,8 @@
       }
     });
 
+    document.getElementById('p-journal').addEventListener('click', () => window.Journal.openExport());
+
     await refresh(holdings);
     await refreshOptions();
     wireOptionsForm();
@@ -438,15 +440,19 @@
     } catch {
       // Fall through with empty prices — rows show "—" for live values
     }
+    const marks = await window.OptionsEngine.fetchMarks(opts).catch(() => ({}));
 
-    let totalCost = 0, totalValue = 0;
+    let totalCost = 0, totalValue = 0, totalPL = 0;
     const rowsHtml = opts.map((o) => {
       const underlying = priceByT[o.ticker];
-      const pnl = window.OPTIONS.computePnL(o, underlying);
-      totalCost  += pnl.costBasis;
-      totalValue += pnl.marketValue;
-      const dte = window.OPTIONS.daysToExpiry(o.expiry);
-      const expired = dte != null && dte < 0;
+      const pnl = window.OPTIONS.computePnL(o, underlying, marks[o.id]);
+      // A sold option is a liability: its premium came in, its value is owed.
+      const sign = o.side === 'short' ? -1 : 1;
+      totalCost  += sign * pnl.costBasis;
+      totalValue += sign * pnl.marketValue;
+      totalPL    += pnl.pl;
+      const dte = window.PaperAccount.daysToExpiry(o.expiry);
+      const expired = window.PaperAccount.isExpired(o);
       const moneynessClass = (() => {
         if (!Number.isFinite(underlying)) return '';
         if (o.type === 'call') return underlying > o.strike ? 'itm' : underlying < o.strike ? 'otm' : 'atm';
@@ -468,9 +474,12 @@
           <td class="opt-dte ${dteClass}">${expired ? 'EXPIRED' : (dte != null ? `${dte}d` : '—')}</td>
           <td>${window.OPTIONS.fmtExpiry(o.expiry)}</td>
           <td>${fmt.usd(pnl.costBasis, 2)}</td>
-          <td>${fmt.usd(pnl.marketValue, 2)}</td>
+          <td>${fmt.usd(pnl.marketValue, 2)}${pnl.live ? '' : ' <span class="pill amber" title="No live quote, so this ignores time value">estimate</span>'}</td>
           <td class="${plClass}"><strong>${pnl.pl >= 0 ? '+' : ''}${fmt.usd(pnl.pl, 2)}</strong><br><small>${fmt.pct(pnl.plPct)}</small></td>
-          <td><button class="btn ghost btn-icon" data-opt-del="${o.id}" title="Remove">✕</button></td>
+          <td style="white-space:nowrap">
+            <button class="btn ghost btn-icon" data-opt-close="${o.id}" data-mark="${Number.isFinite(marks[o.id]) ? marks[o.id].toFixed(2) : ''}" title="Record that you closed this">Close</button>
+            <button class="btn ghost btn-icon ${o.notes ? 'has-note' : ''}" data-opt-note="${o.id}" title="${window.UIDialog.esc(o.notes || 'Add a note')}">${o.notes ? 'Note ●' : 'Note'}</button>
+            <button class="btn ghost btn-icon" data-opt-del="${o.id}" title="Delete without recording a trade">✕</button></td>
         </tr>
       `;
     }).join('');
@@ -492,13 +501,46 @@
 
     // Totals strip
     const totals = document.getElementById('p-opt-totals');
-    const totalPL = totalValue - totalCost;
     document.getElementById('p-opt-cost').textContent  = fmt.usd(totalCost, 2);
     document.getElementById('p-opt-value').textContent = fmt.usd(totalValue, 2);
     const plEl = document.getElementById('p-opt-pl');
     plEl.textContent = (totalPL >= 0 ? '+' : '') + fmt.usd(totalPL, 2);
     plEl.className = totalPL >= 0 ? 'pos' : 'neg';
     if (totals) totals.style.display = 'flex';
+
+    root.querySelectorAll('[data-opt-note]').forEach((btn) => btn.addEventListener('click', async () => {
+      const o = opts.find((x) => x.id === btn.dataset.optNote);
+      const text = await window.UIDialog.askNote(`${o.ticker} ${o.strike} ${o.type}`, o.notes || '');
+      if (text === null) return;
+      await window.OPTIONS.update(region, o.id, { notes: text.trim() });
+      toast('Note saved', 'success');
+      await refreshOptions();
+    }));
+
+    // Close = book the result in Realized P&L, then drop the position.
+    root.querySelectorAll('[data-opt-close]').forEach((btn) => btn.addEventListener('click', async () => {
+      const o = opts.find((x) => x.id === btn.dataset.optClose);
+      const v = await window.UIDialog.ask({
+        title: `Close ${o.ticker} ${o.strike} ${o.type}`, type: 'number', value: btn.dataset.mark, ok: 'Record close',
+        label: `Price per share you ${o.side === 'short' ? 'bought it back' : 'sold it'} at`,
+        sub: `${o.contracts} contract${o.contracts === 1 ? '' : 's'}, opened at ${fmt.usd(o.premium, 2)}`,
+        hint: 'Use 0 if it expired worthless. This only records the trade; place the real order with your broker.' });
+      if (v === null) return;
+      const px = Number(v);
+      if (v === '' || !Number.isFinite(px) || px < 0) { toast('Enter a price of 0 or more.', 'error'); return; }
+      const shares = o.contracts * 100, sign = o.side === 'short' ? -1 : 1;
+      await addRealizedTrade(region, {
+        id: 's_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+        ticker: o.ticker, shares, costBasis: o.premium, salePrice: px, fee: 0,
+        proceeds: sign * px * shares, realized: sign * (px - o.premium) * shares,
+        soldAt: Date.now(), closedPosition: true, notes: o.notes || '',
+        option: { side: o.side, type: o.type, strike: o.strike, expiry: o.expiry, contracts: o.contracts, addedAt: o.addedAt },
+      });
+      await window.OPTIONS.remove(region, o.id);
+      toast(`Closed ${o.ticker}: ${fmt.usd(sign * (px - o.premium) * shares, 2)}`, 'success');
+      await refreshOptions();
+      await renderRealized();
+    }));
 
     // Wire delete buttons
     root.querySelectorAll('[data-opt-del]').forEach((btn) => {
@@ -668,6 +710,7 @@
                   <button class="btn ghost btn-icon" data-sell="${r.idx}" data-sell-price="${r.price ?? 0}" title="Record a sale (partial or full)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M12 1v22"/><path d="M17 8c0-2.2-2.2-3.5-5-3.5S7 5.8 7 8s2.2 3 5 3.5 5 1.3 5 3.5-2.2 3.5-5 3.5-5-1.3-5-3.5"/></svg>
                   </button>
+                  <button class="btn ghost btn-icon ${r.h.notes ? 'has-note' : ''}" data-note-row="${r.idx}" title="${window.UIDialog.esc(r.h.notes || 'Add a note')}">${r.h.notes ? 'Note ●' : 'Note'}</button>
                   <button class="btn ghost btn-icon" data-del="${r.idx}" title="Remove holding (no sale recorded)">✕</button>
                 </td>
               </tr>`;
@@ -787,16 +830,10 @@ Continue?`
         const h = cur[idx];
         if (!h) return;
 
-        const promptText =
-`Sync share count for ${sym} with your broker.
-
-Open SoFi (or your broker) and copy the EXACT share count for ${sym} from your account.
-
-Current in-app shares: ${fmt.shares(h.shares)}
-${h.dripLastSync ? `Last synced: ${new Date(h.dripLastSync).toLocaleString()}\n` : ''}
-Enter your broker's actual share count:`;
-
-        const v = prompt(promptText, String(h.shares));
+        const v = await window.UIDialog.ask({
+          title: `Sync ${sym} shares`, label: 'Shares shown by your broker', type: 'number', value: h.shares, ok: 'Update shares',
+          sub: `The app has ${fmt.shares(h.shares)}.${h.dripLastSync ? ` Last synced ${new Date(h.dripLastSync).toLocaleString()}.` : ''}`,
+          hint: 'Copy the exact share count from SoFi or your broker.' });
         if (v == null) return;
         const n = parseFloat(String(v).replace(/,/g, '.'));
         if (!Number.isFinite(n) || n <= 0) {
@@ -810,6 +847,20 @@ Enter your broker's actual share count:`;
         }
       });
     });
+
+    holdingsRoot.querySelectorAll('[data-note-row]').forEach((btn) => btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const ticker = holdings[btn.dataset.noteRow]?.ticker;
+      const text = await window.UIDialog.askNote(ticker, holdings[btn.dataset.noteRow]?.notes || '');
+      if (text === null) return;
+      const cur = await window.UI.regionStoreGet('portfolio', []);
+      const h = cur.find((x) => x.ticker === ticker);
+      if (!h) return;
+      h.notes = text.trim();
+      await window.UI.regionStoreSet('portfolio', cur);
+      toast('Note saved', 'success');
+      refresh(cur);
+    }));
 
     // Async-load sparklines for each holding
     if (window.UI?.loadSparklineHistory) {
@@ -1318,7 +1369,7 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
       <div style="overflow-x:auto">
         <table>
           <thead><tr>
-            <th>Date</th><th>Ticker</th><th>Shares</th>
+            <th>Date</th><th>Ticker</th><th>Shares / contract</th>
             <th>Avg cost</th><th>Sale price</th><th>Proceeds</th><th>Realized</th><th></th>
           </tr></thead>
           <tbody>
@@ -1328,8 +1379,8 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
                 ? (r / ((Number(t.costBasis) || 0) * (Number(t.shares) || 0))) * 100 : 0;
               return `<tr>
                 <td style="white-space:nowrap">${new Date(t.soldAt || 0).toISOString().slice(0, 10)}</td>
-                <td><strong>${t.ticker}</strong>${t.closedPosition ? ' <span class="pill" style="font-size:10px">closed</span>' : ''}</td>
-                <td>${fmt.shares(t.shares)}</td>
+                <td><strong${t.notes ? ` title="${window.UIDialog.esc(t.notes)}"` : ''}>${t.ticker}</strong>${t.closedPosition ? ' <span class="pill" style="font-size:10px">closed</span>' : ''}</td>
+                <td>${t.option ? `${t.option.contracts}× ${t.option.strike} ${t.option.type}${t.option.side === 'short' ? ' (short)' : ''}` : fmt.shares(t.shares)}</td>
                 <td>${fmt.usd(t.costBasis, 2)}</td>
                 <td>${fmt.usd(t.salePrice, 2)}</td>
                 <td>${fmt.usd(t.proceeds, 2)}</td>
@@ -1349,6 +1400,16 @@ If you actually sold these shares, cancel and use the Sell (💲) button instead
         const list = await getRealizedTrades(region.key);
         const t = list.find((x) => x.id === id);
         if (!t) return;
+        if (t.option) {
+          if (!confirm(`Undo closing ${t.option.contracts}× ${t.ticker} ${t.option.strike} ${t.option.type}?\n\nIt goes back into your option holdings and leaves realized P&L.`)) return;
+          const { addedAt, ...leg } = t.option;
+          const back = await window.OPTIONS.add(region.key, { ...leg, ticker: t.ticker, premium: t.costBasis, notes: t.notes });
+          if (addedAt) await window.OPTIONS.update(region.key, back.id, { addedAt });
+          await window.api.storeSet(_realizedKey(region.key), list.filter((x) => x.id !== id));
+          toast(`Restored ${t.ticker} option`, 'success');
+          if (window.navigate) window.navigate('portfolio');
+          return;
+        }
         if (!confirm(
 `Undo the sale of ${fmt.shares(t.shares)} ${t.ticker}?
 
@@ -1370,11 +1431,14 @@ The shares go back into your portfolio at their original ${fmt.usd(t.costBasis, 
       });
     });
 
-    document.getElementById('p-realized-export')?.addEventListener('click', async () => {
-      const header = 'Date,Ticker,Shares,AvgCost,SalePrice,Fee,Proceeds,Realized\n';
+    // onclick, not addEventListener: this runs on every refresh and stacked
+    // listeners would open one save dialog each.
+    const exportBtn = document.getElementById('p-realized-export');
+    if (exportBtn) exportBtn.onclick = async () => {
+      const header = 'Date,Ticker,Option,Shares,AvgCost,SalePrice,Fee,Proceeds,Realized\n';
       const body = sorted.map((t) => [
         new Date(t.soldAt || 0).toISOString().slice(0, 10),
-        t.ticker, t.shares, t.costBasis, t.salePrice, t.fee || 0, t.proceeds, t.realized,
+        t.ticker, t.option ? `${t.option.side} ${t.option.type} ${t.option.strike}` : '', t.shares, t.costBasis, t.salePrice, t.fee || 0, t.proceeds, t.realized,
       ].join(',')).join('\n');
       const res = await window.api.saveFile({
         defaultName: `realized-pl-${region.key}-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -1382,7 +1446,7 @@ The shares go back into your portfolio at their original ${fmt.usd(t.costBasis, 
         data: header + body,
       });
       if (res?.ok) toast('Exported realized P&L', 'success');
-    });
+    };
   }
   window.renderRealized = renderRealized;
 
@@ -1562,6 +1626,7 @@ The shares go back into your portfolio at their original ${fmt.usd(t.costBasis, 
         realized,
         soldAt: Date.parse(date) || Date.now(),
         closedPosition: remaining <= 1e-9,
+        notes: target.notes || '',
       });
 
       toast(

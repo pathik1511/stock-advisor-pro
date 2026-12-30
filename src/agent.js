@@ -36,7 +36,7 @@
    * question. Includes portfolio snapshot, watchlist, top movers, and
    * shadow-account behavior summary if available.
    */
-  async function buildContext() {
+  async function buildContext({ journal = false } = {}) {
     const region = window.UI?.getRegion?.() || { key: 'US', currencySymbol: '$' };
     const parts = [];
     const sym = region.currencySymbol;
@@ -78,6 +78,12 @@
         }
       }
     } catch {}
+
+    // Notes + trade history, only when the user ticked the box. Last, because
+    // main.js caps the context and the oldest trades are the ones to lose.
+    if (journal && window.Journal) {
+      try { parts.push(window.Journal.toMarkdown(await window.Journal.build(region.key))); } catch {}
+    }
 
     return parts.join('\n\n');
   }
